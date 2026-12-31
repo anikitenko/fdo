@@ -1,4 +1,5 @@
-import { issuePreview, submitIssue, lookupIssues, reconcileIssue } from './github.mjs';
+import { issuePreview, submitIssue, lookupIssues, reconcileIssue, linkIssue } from './github.mjs';
+import { bindPublicationAliases } from './publications.mjs';
 import { createHash } from 'node:crypto';
 import { diagnostics } from './diagnostics.mts';
 import path from 'node:path';
@@ -37,12 +38,41 @@ async function readInput(file) {
         stream.destroy();
     }
 }
+// CLI approval is an explicit operator action on a short-lived local
+// preview. Never forward the GitHub credential to the preview process.
+const lifetime = 300000;
+function approvalFor(digest, expires) {
+    return expires + '.' + createHash('sha256').update(JSON.stringify(['feedback-cli-v1', digest, expires])).digest('hex');
+}
+function cliPreview({approval:digest, ...preview}) {
+    const expires = Date.now() + lifetime;
+    return {...preview, digest, expires, approval:approvalFor(digest,expires)};
+}
+async function cliGuard(store, id, repo, purpose, number, approve) {
+    const expires = Number(approve.split('.')[0]);
+    const current = () => Date.now() < expires && expires <= Date.now() + lifetime;
+    const preview = store(db => issuePreview(db,id,repo,purpose,number));
+    const {approval} = preview;
+    if (!current() || approve !== approvalFor(approval,expires))
+        throw Error('Review a fresh preview for the exact action and destination');
+    if (process.env.FDO_FEEDBACK_DISCLOSURE_CHECK === '1') {
+        const safe = process.connected && await new Promise(resolve => {
+            process.once('message', value => resolve(value === true));
+            process.once('disconnect', () => resolve(false));
+            process.send({type:'publication',preview}, error => { if (error) resolve(false); });
+        });
+        if (process.connected) process.disconnect();
+        if (!safe) throw Error('Cannot safely disclose this preview. Review a sanitized report.');
+    }
+    return {approval,current};
+}
 export function registerFeedback(program, emit, versions) {
     const group = program
         .command('feedback')
         .description('Manage local developer findings')
         .option('--store <directory>', 'Private feedback directory');
     const store = (fn) => withStore(group.opts().store || process.env.FDO_FEEDBACK_STORE, fn);
+    const ledger = (fn) => withStore(group.opts().store || process.env.FDO_FEEDBACK_STORE, fn, {existing:true});
     const show = (name, value) =>
         emit('feedback ' + name, value, () => console.log(JSON.stringify(value, null, 2)));
     group.command('schema').action(() => show('schema', jsonSchema));
@@ -140,6 +170,7 @@ export function registerFeedback(program, emit, versions) {
                 'group',
                 store((db) => {
                     const current = details(db, id);
+                    bindPublicationAliases(db, id);
                     const value =
                         target === 'auto'
                             ? null
@@ -150,6 +181,7 @@ export function registerFeedback(program, emit, versions) {
                         value,
                         id,
                     );
+                    bindPublicationAliases(db, id);
                     return { id, fingerprint: details(db, id).fingerprint };
                 }),
             );
@@ -172,35 +204,38 @@ export function registerFeedback(program, emit, versions) {
     group
         .command('issue-preview <id>')
         .requiredOption('--repo <owner/repo>')
-        .action((id, { repo }) => {
-            show(
-                'issue-preview',
-                store((db) => issuePreview(db, id, repo)),
-            );
+        .option('--purpose <action>', 'submit, lookup, link or reconcile', 'submit')
+        .option('--number <issue>', 'Required for link or reconcile')
+        .action((id, { repo, purpose, number }) => {
+            show('issue-preview', cliPreview(ledger((db) => issuePreview(db, id, repo, purpose, number))));
         });
-    group
-        .command('reconcile <id> <number>')
-        .requiredOption('--repo <owner/repo>')
-        .action(async (id, number, { repo }) => {
-            show(
-                'reconcile',
-                await reconcileIssue(store, id, repo, number, process.env.FDO_FEEDBACK_GITHUB_TOKEN),
-            );
-        });
+    for (const [name, verify] of [['link', linkIssue], ['reconcile', reconcileIssue]]) {
+        group
+            .command(name + ' <id> <number>')
+            .requiredOption('--repo <owner/repo>')
+            .requiredOption('--approve <digest>', 'Approve this exact issue check and association')
+            .action(async (id, number, { repo, approve }) => {
+                show(name, await verify(ledger, id, repo, number, process.env.FDO_FEEDBACK_GITHUB_TOKEN,
+                    fetch, await cliGuard(ledger, id, repo, name, number, approve)));
+            });
+    }
     group
         .command('issue-lookup <id>')
         .requiredOption('--repo <owner/repo>')
-        .action(async (id, { repo }) => {
-            show('issue-lookup', await lookupIssues(store, id, repo, process.env.FDO_FEEDBACK_GITHUB_TOKEN));
+        .requiredOption('--approve <digest>', 'Approve this exact search')
+        .action(async (id, { repo, approve }) => {
+            show('issue-lookup', await lookupIssues(ledger, id, repo, process.env.FDO_FEEDBACK_GITHUB_TOKEN,
+                fetch, await cliGuard(ledger, id, repo, 'lookup', undefined, approve)));
         });
     group
         .command('submit <id>')
         .requiredOption('--repo <owner/repo>')
         .requiredOption('--approve <digest>', 'Approve exact reviewed payload and destination')
         .action(async (id, { repo, approve }) => {
+            const guard = await cliGuard(ledger, id, repo, 'submit', undefined, approve);
             show(
                 'submit',
-                await submitIssue(store, id, repo, approve, process.env.FDO_FEEDBACK_GITHUB_TOKEN),
+                await submitIssue(ledger, id, repo, guard.approval, process.env.FDO_FEEDBACK_GITHUB_TOKEN, fetch, guard),
             );
         });
 }

@@ -1,10 +1,11 @@
 import {lessonText} from './lessonText';
-import {skillRevisions} from './memoryDependencies';
+import {attemptKey} from './evidenceIdentity';
+import {evidenceGraph} from './evidenceLineage';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision} from '../ai/gateway/coreTasks';
 import {fingerprintWorkspaceFiles} from '../../components/editor/utils/workspaceFingerprint';
-import {dependencyIndex} from './memoryDependencies';
+import {revisionLinks, dependencyIndex, skillRevisions} from './memoryDependencies';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -68,8 +69,10 @@ function unavailable(issue, outcome, entry, context) {
     if (!outcome.sdk || outcome.sdk !== lookup.sdk || services.host() !== outcome.host || outcome.policy !== policy)
         return 'SDK, FDO or policy changed';
     const index = lookup.skills(ref.assistant);
-    if (!index || !outcome.dependencies?.complete) return 'Dependencies unavailable';
+    if (!index || !outcome.dependencies?.complete || outcome.dependencies.version !== 2) return 'Dependencies unavailable';
     if (!index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed';
+    const problem = index.checkSdk(outcome.dependencies);
+    if (problem) return problem;
     if (outcome.verifiedRepair && outcome.verifiedRepair.generation?.skills!==digest(outcome.dependencies.skills))
         return 'Generation skill evidence unavailable or changed';
     if (outcome.verifiedRepair && (!outcome.protectedTests || !outcome.scoped ||
@@ -105,6 +108,33 @@ export function watchVerification(services,receipt,outcome,verification) {
     };
 }
 
+export function memoryLookup(context) {
+    // Limit expensive SDK validation and workspace hashing to one pass per
+    // lookup. Keep no cache across requests, editors or skill changes.
+    const {services, files} = context;
+    const assignments = new Map();
+    let revision, sdk, capabilities;
+    return {
+        get revision() { return revision ??= workspaceRevision(files); },
+        get sdk() {
+            if (sdk === undefined) {
+                try {
+                    capabilities = services.validator?.(files)?.capabilities;
+                    sdk = capabilities?.fingerprint || services.sdk(files) || false;
+                } catch { sdk = false; }
+            }
+            return sdk;
+        },
+        skills(id) {
+            if (!assignments.has(id)) {
+                const skills = id ? services.skills?.(id) : [];
+                assignments.set(id, skills && dependencyIndex({files, targets:[], skills, capabilities}));
+            }
+            return assignments.get(id);
+        },
+    };
+}
+
 // Derive eligibility on demand. No second catalog can survive deletion,
 // retention, disabled capture or loss of the host-authorized source.
 export function issueLearning(state, context) {
@@ -114,39 +144,66 @@ export function issueLearning(state, context) {
     try { issues = context.receipt?.issues?.(); } catch { /* Fail closed. */ }
     if (!issues) return {reason:'Plugin issue history unavailable'};
     const records = new Map(issues.map(issue => [issue.id, issue]));
-    // Limit expensive SDK validation and workspace hashing to one pass per
-    // lookup. Keep no cache across requests, editors or skill changes.
-    const {services, files} = context;
-    const assignments = new Map();
-    let revision, sdk;
-    const lookup = {
-        get revision() { return revision ??= workspaceRevision(files); },
-        get sdk() { return sdk ??= services.sdk(files) || false; },
-        skills(id) {
-            if (!assignments.has(id)) {
-                const skills = id ? services.skills?.(id) : [];
-                assignments.set(id, skills && dependencyIndex({files, targets:[], skills}));
-            }
-            return assignments.get(id);
-        },
-    };
-    const lessons = [];
-    const used = new Set();
+    const lookup = context.lookup || memoryLookup(context);
+    // Resolve live issue receipts before traversing any chain. Storage order
+    // (newest first) must not let a descendant outrun a reopened ancestor.
+    const observations = new Map();
     for (const entry of state.entries) {
-        const outcome = entry.history.at(-1).outcome;
+        const {outcome, revision} = entry.history.at(-1);
         if (!outcome?.issue) continue;
-        const {id, attempt} = outcome.issue;
-        const issue = records.get(id);
+        const issue = records.get(outcome.issue.id);
         let reason;
         try { reason = unavailable(issue, outcome, entry, {...context, lookup}); }
         catch { reason = 'Evidence unavailable'; }
-        if (!reason && used.has(id)) reason = 'Duplicate verification';
-        if (!reason) used.add(id);
+        const verification = outcome.verifiedRepair && !reason && verificationKey(issue, outcome);
+        const review = entry.lessonReview;
+        const decision = review?.verification === verification && review?.revision === revision ? review : undefined;
+        observations.set(entry.id, {entry, issue, outcome, reason, verification, decision});
+    }
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity, now: context.now,
+        derived: revisionLinks(state.entries), currentIssue(parent) {
+            const prior = observations.get(parent.id);
+            return !!prior && !prior.reason && !['restricted','rejected'].includes(prior.decision?.decision);
+        }});
+    // Select only after all aliases and live ancestry are known. The issue
+    // store admits only its latest verified attempt, irrespective of task ID.
+    const representatives = new Map();
+    function prefer(candidate, prior) {
+        if (!prior) return true;
+        // A restricted original still takes precedence over its replay.
+        for (const key of ['independent', 'permitted', 'reviewed', 'traced', 'verified']) {
+            if (candidate[key] !== prior[key]) return candidate[key];
+        }
+        return candidate.id < prior.id;
+    }
+    for (const observation of observations.values()) {
+        const {entry, outcome, verification, decision} = observation;
+        if (observation.reason) continue;
+        if (!graph.available(entry)) {
+            observation.reason = 'Supporting evidence unavailable';
+            continue;
+        }
+        const key = attemptKey(outcome.issue);
+        const candidate = {
+            id: entry.id, independent: !!verification && graph.independent(entry),
+            permitted: !['restricted','rejected'].includes(decision?.decision),
+            reviewed: decision?.decision === 'reviewed', traced: !!outcome.lineage?.complete,
+            verified: !!verification,
+        };
+        if (prefer(candidate, representatives.get(key))) representatives.set(key, candidate);
+    }
+    const lessons = [];
+    for (const observation of observations.values()) {
+        const {entry, issue, outcome, verification, decision} = observation;
+        const {id, attempt} = outcome.issue;
+        let {reason} = observation;
+        const duplicate = !reason && representatives.get(attemptKey(outcome.issue)).id !== entry.id;
+        if (duplicate) reason = 'Duplicate verification';
         const proof=outcome.verifiedRepair;
-        const verification=proof && !reason && verificationKey(issue,outcome);
-        const review=entry.lessonReview;
-        const decision=review?.verification===verification && review?.revision===entry.history.at(-1).revision ? review : undefined;
-        const engineering=verification && {
+        // A current duplicate may still be restricted by its exact receipt.
+        // Never use it for positive review, sharing or independent support.
+        const reviewable = !reason || (duplicate && context.restrictId === entry.id);
+        const engineering=reviewable && verification && {
             version:proof.version,kind:proof.kind,verification,text:lessonText(proof.kind,true),
             failures:proof.failures,criteria:proof.criteria,repaired:proof.repaired,
             decision:decision?.decision || 'pending',correction:decision?.correction,
@@ -170,13 +227,14 @@ export function issueLearning(state, context) {
     const groups=new Map();
     for (const row of lessons) {
         const lesson=row.engineering;
-        if (!lesson || lesson.assisted || ['restricted','rejected'].includes(lesson.decision)) continue;
-        const outcome=state.entries.find(e=>e.id===row.entryId).history.at(-1).outcome;
+        if (!row.verified || !lesson || lesson.assisted || ['restricted','rejected'].includes(lesson.decision)) continue;
+        const {entry, outcome} = observations.get(row.entryId);
+        if (!graph.independent(entry)) continue;
         const proof=outcome.verifiedRepair;
         const key=digest([lesson.kind,proof.scope,proof.contract,proof.policy,proof.tests,
             outcome.dependencies.skills,outcome.sdk,outcome.host]);
         if (!groups.has(key)) groups.set(key,new Set());
-        groups.get(key).add(proof.lineage);
+        groups.get(key).add(graph.component(entry));
         lesson.origins=groups.get(key);
     }
     for (const {engineering} of lessons) if (engineering) {
@@ -197,7 +255,7 @@ export function issueLearning(state, context) {
             .map(a=>({id:a.id,issueId:issue.id,number:issue.number,status:a.status}))),
         skipped: state.capacity?.skipped,
         counts: {
-            issues: observed.length, attempts: attempts.length, verified: used.size,
+            issues: observed.length, attempts: attempts.length, verified: representatives.size,
             failed: attempts.filter(a => failed.has(a.id)).length,
             stopped: attempts.filter(a => a.status === 'stopped').length,
             recurring: repeated.length, reopened: rolledBack.length,

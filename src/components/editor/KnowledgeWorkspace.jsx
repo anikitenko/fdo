@@ -187,15 +187,21 @@ function ReviewInbox({view, evidence, onOpenPluginIssue, queue, target, go, guid
 
 export default function KnowledgeWorkspace({page, target, go, back, workspace, attention, view, context, feedback, children, reload, ...props}) {
     const reader = useRef(null);
+    const previous = useRef(page);
     // Keep the compact picker mounted for keyboard navigation. Reset only the
     // reading pane, before any requested record takes focus.
     useLayoutEffect(() => {
         reader.current.scrollTop = 0;
         reader.current.scrollLeft = 0;
+        const doc = reader.current.ownerDocument;
+        if (previous.current !== page && doc.activeElement === doc.body)
+            reader.current.focus({preventScroll:true});
+        previous.current = page;
     }, [page]);
     const enabled = view?.enabled && !view.error;
     const queue = enabled ? proposals(view.entries) : [];
-    const evidence=useIssueLearning(enabled ? props.getFiles : undefined,view?.token,props.guidance?.repairPolicy);
+    const evidence=useIssueLearning(enabled ? props.getFiles : undefined,
+        JSON.stringify([view?.token, view?.refreshed, props.guidance?.assistantId]),props.guidance?.repairPolicy,props.guidance?.onSourceInvalidated);
     const count = queue.filter(p => p.state === 'Pending').length +
         (evidence?.lessons?.filter(row=>row.engineering?.decision==='pending').length || 0);
     const title = page === 'inbox' ? 'Knowledge review inbox' : sections[page][0];
@@ -216,11 +222,11 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
         <div className={s.layout}>
             <nav aria-label="Knowledge sections">{Object.entries(sections).map(([key, [name, icon]]) =>
                 <React.Fragment key={key}>
-                    {key === 'map' && <small>Explore</small>}{key === 'memory' && <small>Library</small>}
+                    {key === 'overview' && <small>Workspace</small>}{key === 'map' && <small>Explore</small>}{key === 'memory' && <small>Library</small>}
                     <button aria-current={page === key ? 'page' : undefined} onClick={() => go(key)}><Icon icon={icon} size={15}/>{name}
                         {key === 'inbox' && !!count && <FdoStatusBadge tone="warning">{count}</FdoStatusBadge>}</button>
                 </React.Fragment>)}</nav>
-            <main ref={reader}>
+            <main ref={reader} tabIndex={-1} aria-label={title}>
                 <div className={s.body}>
                     <div className={s.sectionHeader}>
                         <select className={s.mobile} aria-label="Knowledge section" value={page} onChange={e => go(e.target.value)}>
@@ -236,9 +242,13 @@ export default function KnowledgeWorkspace({page, target, go, back, workspace, a
                     <React.Fragment key={page}>
                         {view && (page === 'memory' ? children : page === 'analytics' ? <Analytics read={props.guidance?.recoveryReports} {...{view, go, evidence}}/> :
                             !enabled ? <FdoEmptyState icon="lock" title={view.error ? 'Protected history unavailable' : 'Workspace memory is off'}
-                                description="Manage private notes and opt in to recording checked repairs for this workspace."
+                                description={view.error ? 'Reload memory when local storage is available. You can continue coding.' :
+                                    'Open workspace memory to enable private notes and opt in to recording checked repairs. Retention still applies.'}
                                 action={<FdoButton primary onClick={() => go('memory')}>Open workspace memory</FdoButton>}/> :
-                                page === 'map' ? <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/> :
+                                page === 'overview' && !view.capture && view.entries.length ? <>
+                                    {children}
+                                    <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/>
+                                </> : page === 'map' ? <KnowledgeMap key={view.token} {...{view, queue, go, target, context}}/> :
                                 page === 'history' ? <LearningHistory view={view} go={go}/> :
                                 page === 'inbox' ? <ReviewInbox {...{view, queue, go, target, evidence}} {...props}/> : children)}
                     </React.Fragment>

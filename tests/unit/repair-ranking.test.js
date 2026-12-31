@@ -122,3 +122,25 @@ test('all six-issue outcome splits resist duplicate evidence, ordering and incom
     }
     expect(counts).toEqual({sparse:128,uncertain:250,verified:3,baseline:3});
 });
+
+test('dispatch and experiment aliases form one vote even when a bridge is read last',()=>{
+    const rows=training().map((row,i)=>({...row,dispatch:id('dispatch'+i)}));
+    const bridge={...rows[0],dispatch:rows[1].dispatch};
+    const sources=[rows[0],rows[1],bridge,rows[2]];
+    for (const order of [sources,[...sources].reverse()]) {
+        expect(rank(order)).toMatchObject({reason:'sparse',comparisons:[{tasks:2},{tasks:2}]});
+    }
+});
+
+test('A.2 an aged measurement still joins trustworthy aliases at the seven-day boundary',()=>{
+    const [a,b,control,expired] = training().map((row,i)=>({...row, dispatch:id('dispatch'+i)}));
+    const cutoff = now - 7*86400000;
+    const bridge = {...a, dispatch:b.dispatch, at:cutoff};
+    const rows = [a,b,control,{...expired,at:cutoff},bridge];
+    for (const at of [now-1, now, now+1]) {
+        const result=rank(rows,{now:at});
+        expect(result.comparisons.map(row=>row.tasks)).toEqual(at<now ? [3,3] : [2,2]);
+    }
+    expect(rank([bridge],{now})).toMatchObject(baseline('cold'));
+    expect(rank([a,b,control,{...bridge,record:{version:0}}]).comparisons.map(row=>row.tasks)).toEqual([3,3]);
+});

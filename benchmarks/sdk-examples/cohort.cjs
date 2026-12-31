@@ -6,8 +6,8 @@ const { createHash } = require('node:crypto');
 
 const name = '@anikitenko/fdo-sdk';
 const expected = {
-    sdk: '1.16.1',
-    integrity: 'sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==',
+    sdk: '1.17.0',
+    integrity: 'sha512-vvphY5hSz5kzNoMvLGXaju/ySH7/JXmnSgIt/bVZXO9GIq2/VYGWIbXzdJcE8ax73j0LN5B3icSD6YqD3yoz/w==',
     exampleFiles: 37,
     sdkDigest: 'b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13',
     declarationFiles: 75,
@@ -19,15 +19,17 @@ function tree(root, pattern) {
     const paths = fs
         .readdirSync(root, { recursive: true })
         .map((p) => p.split(path.sep).join('/'))
-        .filter((p) => pattern.test(p))
+        .filter((p) => pattern.test(p) && fs.lstatSync(path.join(root, p)).isFile())
         .sort();
     const files = paths.map((p) => [p, fs.readFileSync(path.join(root, p))]);
     return { files, hash: digest(JSON.stringify(files.map(([p, bytes]) => [p, digest(bytes)]))) };
 }
 
 function readCohort(root) {
-    const locked = require('../../package-lock.json').packages['node_modules/' + name];
+    const { packages } = require('../../package-lock.json');
+    const locked = packages['node_modules/' + name];
     assert.equal(require('../../package.json').dependencies[name], expected.sdk);
+    assert.equal(packages[''].dependencies[name], expected.sdk);
     assert.equal(locked.version, expected.sdk);
     assert.equal(locked.integrity, expected.integrity);
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -45,6 +47,13 @@ function readCohort(root) {
         declarationDigest: declarations.hash,
     };
     assert.deepEqual(provenance, expected, 'SDK inputs changed. Review the cohort before executing or sharing.');
+    // npm ci verifies the archive. Also check the installed bytes, excluding
+    // dependencies placed under the SDK by npm rather than shipped in the tarball.
+    assert.equal(
+        tree(root, /^(?!node_modules\/)/).hash,
+        '383ae9a09162f3995340cc3f7fb422f5d140423011584e46068cf108733d751b',
+        'SDK inputs changed outside the example and declaration trees.',
+    );
     const sources = Object.fromEntries(examples.files.map(([p, bytes]) => [p, bytes.toString('utf8')]));
     return { dir, sources, provenance };
 }

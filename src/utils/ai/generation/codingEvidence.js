@@ -1,3 +1,4 @@
+import {knowledgeGroups} from './sdkGuidance';
 import {buildFdoSdkKnowledgeIndex, searchFdoSdkKnowledge, hostServiceEvidenceNeeds} from '../../sdk/fdoSdkKnowledge';
 import {parse} from '@babel/parser';
 import {traverseFast} from '@babel/types';
@@ -259,11 +260,16 @@ function declarationForManifestPath(declarations, path, name, references) {
 function sdkBindings(source) {
     const bindings = [];
     const namespaces = [];
+    const otherImports = [];
     let body = source;
     try {
         const ast = parse(source, {sourceType: 'module', plugins: ['typescript', 'jsx', 'decorators-legacy']});
         for (const node of ast.program.body.slice().reverse()) {
-            if (node.type !== 'ImportDeclaration' || !/^@anikitenko\/fdo-sdk(?:\/ui)?$/.test(node.source.value)) continue;
+            if (node.type !== 'ImportDeclaration') continue;
+            if (!/^@anikitenko\/fdo-sdk(?:\/ui)?$/.test(node.source.value)) {
+                otherImports.push(...node.specifiers.map(item => item.local.name));
+                continue;
+            }
             body = body.slice(0, node.start) + body.slice(node.end);
             for (const item of node.specifiers) {
                 const entry = {specifier: node.source.value, local: item.local.name};
@@ -275,7 +281,7 @@ function sdkBindings(source) {
         for (const [name, binding] of sdkImports(source)) bindings.push({...binding, name});
         namespaces.push(...sdkNamespaceImports(source));
     }
-    return {bindings, namespaces, body};
+    return {bindings, namespaces, otherImports, body};
 }
 
 // A public type may be re-exported by multiple entrypoints. Only collapse
@@ -296,6 +302,20 @@ function canonicalReexport(api, name, matches) {
         entry.allowedEnvironments?.includes(item.environment))) ? canonical : null;
 }
 
+// Index exact public names only. Repeated overloads have one owner, while
+// re-exports through different entrypoints retain distinct binding IDs.
+function memberOwners(symbols) {
+    const owners = new Map();
+    for (const symbol of symbols) {
+        for (const member of symbol.members || []) {
+            if (member.kind === 'constructor' || member.deprecated || symbol.deprecated) continue;
+            if (!owners.has(member.name)) owners.set(member.name, new Map());
+            owners.get(member.name).set(symbol.id, symbol);
+        }
+    }
+    return owners;
+}
+
 function contractRequirements(index, api, declarations, sources, task, diagnostics, metadata) {
     const modules = sources.map(sdkBindings);
     const bindings = modules.flatMap(item => item.bindings);
@@ -305,11 +325,19 @@ function contractRequirements(index, api, declarations, sources, task, diagnosti
     const locations = [...diagnostics.matchAll(/^\/[^:\n]+:(\d+):\d+/gm)].map(match => lines[Number(match[1]) - 1] || '');
     const requests = [task, diagnostics, ...locations].join('\n');
     const words = text => new Set(text.match(/[\w$]+/g) || []);
-    const explicit = words(requests);
+    // Keep each SDK reference's local head for spelling-based resolution.
+    // Namespace exports are resolved against their own specifier below.
+    // A separate mention of the same word remains independently eligible.
+    const locals = new Set([...bindings, ...namespaces].map(item => item.local));
+    // A period followed by prose whitespace ends a reference.
+    const references = requests.replace(/([\w$]+)(?:[ \t]*\.[\w$]+)*/g,
+        (reference, head) => locals.has(head) ? head : reference);
+    const explicit = words(references);
+    const bySpelling = name => !locals.has(name) && explicit.has(name);
     const used = words(body);
     const required = new Set();
     const optional = new Set();
-    const bound = new Set();
+    const bound = new Set(modules.flatMap(item => item.otherImports));
     const symbols = api?.symbols || [];
     const resolve = (name, specifier, needed) => {
         const matches = symbols.filter(item => item.name === name && (!specifier || item.entrypoint === specifier));
@@ -326,7 +354,7 @@ function contractRequirements(index, api, declarations, sources, task, diagnosti
     for (const {name, local, specifier} of bindings) {
         bound.add(name);
         bound.add(local);
-        const needed = explicit.has(local) || explicit.has(name);
+        const needed = explicit.has(local) || bySpelling(name);
         if (needed || used.has(local)) resolve(name, specifier, needed);
     }
     for (const {local, specifier} of namespaces) {
@@ -335,7 +363,7 @@ function contractRequirements(index, api, declarations, sources, task, diagnosti
         const requested = qualified(requests);
         for (const name of new Set([...qualified(body), ...requested])) {
             bound.add(name);
-            resolve(name, specifier, requested.has(name) || explicit.has(name));
+            resolve(name, specifier, requested.has(name) || bySpelling(name));
         }
     }
     const candidates = new Set(symbols.map(item => item.name));
@@ -350,6 +378,27 @@ function contractRequirements(index, api, declarations, sources, task, diagnosti
         const needed = explicit.has(name) && (/[A-Z_$]/.test(name) || used.has(name)
             || new RegExp('\\b' + escaped(name) + '\\s*\\(').test(requests));
         if (needed || used.has(name)) resolve(name, null, needed);
+    }
+    const owners = memberOwners(symbols);
+    // Bare prose like "set" or "render" is not an identifier signal.
+    // Calls and quoted identifiers can also identify lower-case members.
+    for (const match of task.matchAll(/[\w$]+/g)) {
+        const name = match[0];
+        if (!owners.has(name) || bound.has(name) || candidates.has(name)) continue;
+        const prefix = task.slice(0, match.index);
+        const suffix = task.slice(match.index + name.length);
+        const qualifier = /([\w$]+)\s*\.$/.exec(prefix)?.[1];
+        // A bound receiver already selected its contracts. Looking up its
+        // member globally could promote a different import of the same export.
+        if (qualifier && bound.has(qualifier)) continue;
+        if (!qualifier && task.trim() !== name && !/[A-Z_$]/.test(name) && !/^\s*\(/.test(suffix) &&
+            !(prefix.endsWith('`') && suffix.startsWith('`'))) continue;
+        const matches = [...owners.get(name).values()];
+        const imported = matches.filter(s => bindings.some(b => b.name === s.name && b.specifier === s.entrypoint &&
+            (!qualifier || qualifier === b.local || qualifier === b.name)));
+        const eligible = imported.length ? imported : matches.filter(s =>
+            (!bound.has(s.name) || required.has(s.id)) && (!qualifier || s.name === qualifier));
+        if (eligible.length === 1) required.add(eligible[0].id);
     }
     metadata.requiredIds = [...required];
     return symbols.filter(symbol => required.has(symbol.id) || optional.has(symbol.id));
@@ -541,11 +590,21 @@ export function selectSdkEvidenceForDispatch({prompt, evidence, maxPromptBytes, 
         const candidatePrompt = replaceEvidence(prompt, evidence, candidateEvidence);
         if (candidatePrompt !== null && fits(candidatePrompt)) selected.add(block);
     }
-    const selectedEvidence = evidenceWithoutContracts(evidence, blocks, selected);
+    let selectedEvidence = evidenceWithoutContracts(evidence, blocks, selected);
+    const selectedKnowledge = [];
+    // Measure complete groups only after required and optional declarations.
+    // Extra declarations requested solely by the guide travel with the group.
+    for (const group of metadata?.groups || []) {
+        if (group.symbols.some(id => blocks.some(b => b.id === id && !selected.has(b)))) continue;
+        const candidate = selectedEvidence + '\n' + group.text;
+        if (!fits(replaceEvidence(prompt,evidence,candidate))) continue;
+        selectedEvidence = candidate;
+        selectedKnowledge.push(group.id);
+    }
     const selectedPrompt = replaceEvidence(prompt, evidence, selectedEvidence);
     const afterPromptBytes = Buffer.byteLength(selectedPrompt);
     const afterEstimatedInputTokens = Math.ceil(measure(selectedPrompt) / 3);
-    return {...base, ok: true, prompt: selectedPrompt, evidence: selectedEvidence, requiredEvidence,
+    return {...base, ok: true, selectedKnowledge, prompt: selectedPrompt, evidence: selectedEvidence, requiredEvidence,
         requiredPrompt, selectedContracts: blocks.filter(block => selected.has(block)).map(block => block.id),
         omittedContracts: blocks.filter(block => !selected.has(block)).map(block => block.id),
         afterPromptBytes, afterEstimatedInputTokens,
@@ -652,7 +711,17 @@ export function buildSdkEvidence(index, request = {}) {
         block.end = block.start + block.text.length;
         offset = block.end;
     }
-    return {text, blocks: metadata.blocks, requiredIds: metadata.requiredIds, missing: [...new Set(metadata.missing)]};
+    const api = readAuthoringApi(index);
+    const groups = knowledgeGroups(index, api, request.task ?? request.prompt, metadata.requiredIds).flatMap(group => {
+        const extra = group.symbols.filter(id => !metadata.blocks.some(b => b.id === id));
+        if (!extra.length) return [group];
+        const supplemental = {blocks:[], requiredIds:[], missing:[]};
+        const declarations = resolveAuthoringApiContracts(index,api,{targetPath:request.targetPath,
+            symbols:api.symbols.filter(s => extra.includes(s.id)), metadata:supplemental});
+        if (supplemental.blocks.length !== extra.length || supplemental.blocks.some(b => !b.complete)) return [];
+        return [{...group, text:declarations + '\n' + group.text}];
+    });
+    return {text, ...(groups.length && {groups}), currentKnowledge:index.currentKnowledge, blocks: metadata.blocks, requiredIds: metadata.requiredIds, missing: [...new Set(metadata.missing)]};
 }
 
 function renderEvidence(index, {prompt = '', task = prompt, files = [], targetPath = '', source = '', diagnostics = '', limit = 7000}, metadata) {

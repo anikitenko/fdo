@@ -1,4 +1,5 @@
 const {openTaskSection} = require('./helpers/assistantNavigation');
+const {section} = require('./helpers/memoryQualification');
 const {test, expect, _electron: electron} = require('@playwright/test');
 const {launchElectronApp, closeElectronApp} = require('./helpers/electronApp');
 
@@ -76,16 +77,13 @@ async function publishingRepair(info, scenario) {
         }));
         await expect(page.getByRole('button', {name: 'Registry publishing check failed'})).toContainText('18', {timeout: 15000});
         await page.getByRole('tab', {name: 'AI Coding Assistant', exact: true}).click({modifiers: ['Shift']});
-        const section = async (id, name) => {
-            const compact = page.getByRole('combobox', {name: 'Knowledge section'});
-            if (await compact.isVisible()) await compact.selectOption(id);
-            else await page.getByRole('navigation', {name: 'Knowledge sections'}).getByRole('button', {name}).click();
-        };
         const enter = async () => {
             await page.getByRole('button', {name: 'Memory & Knowledge', exact: true}).click();
+            await expect(page.getByRole('heading', {name: 'Overview', exact: true})).toBeVisible();
+            await section(page, 'map', 'Knowledge map');
             await expect(page.getByRole('heading', {name: 'Knowledge map'})).toBeVisible();
         };
-        const library = () => section('memory', 'Workspace memory');
+        const library = () => section(page, 'memory', 'Workspace memory');
         const close = () => page.getByRole('button', {name: 'Back to task'}).click();
         await enter();
         await library();
@@ -203,6 +201,7 @@ async function publishingRepair(info, scenario) {
         const click = name => assistant.getByRole('button', {name, exact: true}).click({timeout: 8000});
         const capture = name => assistant.screenshot({path: info.outputPath(name + '.png'), scale: 'css', animations:'disabled'});
         await click('Memory & Knowledge');
+        await section(assistant, 'map', 'Knowledge map');
         await expect(assistant.getByRole('button', {name: 'Review proposal'})).toBeVisible();
         await capture('knowledge-map');
         await click('Learning analytics');

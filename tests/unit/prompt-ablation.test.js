@@ -14,8 +14,9 @@ test('does not promote repeated text without an exact reviewed replacement mappi
 });
 
 test('runs actual focused prompt assembly offline and writes computed fail-closed artifacts', async () => {
-    const outputDirectory = path.resolve('benchmarks/prompt-ablation');
-    const report = await runPromptAblation({outputDirectory});
+    const outputDirectory = path.resolve('artifacts/prompt-ablation');
+    const report = await runPromptAblation();
+    expect(report.sdkVersion).toBe(require('@anikitenko/fdo-sdk/package.json').version);
     expect(validatePromptAblationReport(report)).toBe(true);
     expect(report.mode).toBe('offline-mock-only');
     expect(report.baseline.assertions.every(assertion => assertion.passed)).toBe(true);
@@ -87,7 +88,7 @@ test('runs actual focused prompt assembly offline and writes computed fail-close
 });
 
 test('rejects malformed, failing-baseline, and unequal-fixture reports', async () => {
-    const report = await runPromptAblation({outputDirectory: path.resolve('benchmarks/prompt-ablation')});
+    const report = await runPromptAblation();
     expect(() => validatePromptAblationReport({...report, variants: [null]})).toThrow('variant is malformed or used unequal fixtures');
     expect(() => validatePromptAblationReport({...report, baseline: {...report.baseline, assertions: []}})).toThrow('baseline is missing, failed');
     expect(() => validatePromptAblationReport({...report, fixtures: []})).toThrow('missing required results');

@@ -625,6 +625,31 @@ for (const [mode,title] of [
                     expect(outcome.verifiedRepair.generation).toEqual({skills,dispatch:usage.dispatch.id,
                         candidate:history.best.candidate,review:flow.presented.revision});
                     expect(digest(outcome.dependencies.skills)).toBe(skills);
+                    // Same policy and current editor files as the issue projection.
+                    // The independent receipt expires when its issue reopens.
+                    const {resolveSettings}=require('../../src/components/editor/utils/assistantPolicy');
+                    const repairPolicy=[resolveSettings([{retry:true},{},{}])];
+                    const inspect=()=>editor.evaluate(repairPolicy=>{
+                        const api=window.__editorTestApi;
+                        const files=api.getState().filesKeys.filter(p=>p.startsWith('/') && !/^\/(node_modules|dist)\//.test(p))
+                            .map(path=>({path,content:api.getFileContent(path)})).filter(f=>typeof f.content==='string');
+                        return window.electron.aiCodingAgent.memory({op:'memoryEvolution',files,repairPolicy});
+                    },repairPolicy);
+                    expect(digest(repairPolicy)).toBe(outcome.verifiedRepair.policy);
+                    const current=await inspect();
+                    expect(current).toMatchObject({version:1,evaluations:[{revalidation:'confirmed'}],
+                        candidates:[{operation:'normalization',included:false,threshold:3,cases:[{id:entries[0].id}]}]});
+                    expect(outcome.lineage).toMatchObject({complete:true,edges:[]});
+                    expect(current.candidates[0].versions).toMatchObject([{sdk:outcome.sdk,
+                        sdkVersion:expect.stringMatching(/^\d+\.\d+\.\d+/),model:null}]);
+                    expect(current.candidates[0].roots).toEqual(current.candidates[0].cases);
+                    expect(current.candidates[0].validations).toHaveLength(1);
+                    expect(JSON.stringify(current)).not.toMatch(/Hidden matrix|Reference controls|logic\.ts|normalize\.test\.ts/);
+                    await button('Reopen issue').click();
+                    await expect.poll(async()=>(await issue()).status).toBe('open');
+                    expect(await inspect()).toMatchObject({evaluations:[{revalidation:'unresolved'}],
+                        candidates:[{id:current.candidates[0].id,included:false,roots:[],validations:[]}]});
+                    expect(await version()).toBe(initial+1);
                 } else {
                     expect(digest(outcome.dependencies.skills)).not.toBe(skills);
                     expect(outcome.verifiedRepair).toBeUndefined();

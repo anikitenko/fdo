@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {checkedBehavior, dispatchEvidence, evidenceJournal, evidenceSummary, guideDigest,
+import {checkedBehavior, dispatchEvidence, evidenceGraph, evidenceJournal, evidenceSummary, guideDigest,
     lineageSchema, repairEvidence} from '../../src/utils/persistence/evidenceLineage';
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
 import {createCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {createCodingContext} from '../../src/utils/ai/gateway/codingContext';
@@ -194,4 +195,40 @@ test('approved guidance survives restart and a provider switch without multiplyi
         db.close();
         fs.rmSync(dir, {recursive: true, force: true});
     }
+});
+
+test('a diamond needs both exact paths, including the path read after the cached ancestor', () => {
+    const root = example(), left = example(root), right = example(root), child = example(left, right);
+    const independent = example();
+    const entries = [child, right, root, left, independent];
+    const file = {path: '/timer.ts', content: 'window.clearTimeout(0)'};
+    for (const entry of entries) outcome(entry).dependencies = captureDependencies([file], [file.path]);
+    const check = expected => {
+        for (const order of [entries, [...entries].reverse()]) {
+            const graph = evidenceGraph(order);
+            expect(graph.available(left)).toBe(true);
+            expect(graph.available(child)).toBe(expected);
+            expect(graph.available(independent)).toBe(true);
+            expect(graph.resolve(child)).toEqual(expected ? new Set([root]) : null);
+        }
+    };
+    check(true);
+    outcome(right).lineage.edges[0].revision++;
+    check(false);
+    delete outcome(right).lineage.edges[0].revision;
+    check(false);
+    outcome(right).lineage.edges[0].revision = 1;
+    right.history[0].revision++;
+    check(false);
+});
+
+test('absent revisions never match each other or substitute for an exact current observation', () => {
+    const a = example(), b = example(a);
+    const stale = structuredClone(b);
+    stale.history[0].revision++;
+    delete a.history[0].revision;
+    delete outcome(b).lineage.edges[0].revision;
+    const graph = evidenceGraph([a,b]);
+    expect([graph.available(a), graph.available(b), graph.available(stale), graph.resolve(b)])
+        .toEqual([false, false, false, null]);
 });

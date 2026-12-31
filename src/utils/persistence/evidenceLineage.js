@@ -2,6 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {parse} from '@babel/parser';
 import {z} from 'zod';
 import {readPluginAcceptanceCriteria, validatePluginAcceptanceCriteria} from '../plugins/authoring/pluginAcceptanceCriteria';
+import {components, observationKeys} from './evidenceIdentity';
 import limits from './codingMemoryLimits.cjs';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -14,6 +15,8 @@ const edge = z.strictObject({
 });
 const maxEdges = limits.entries * 3;
 export const lineageSchema = z.strictObject({
+    aliases: z.array(z.uuid()).max(maxEdges).optional(),
+    edgesComplete: z.literal(true).optional(),
     version: z.literal(1), origin: z.uuid(), external: z.literal(true).optional(), complete: z.boolean(), edges: z.array(edge).max(maxEdges),
 });
 export const guideSchema = z.array(z.strictObject({revision: version, digest})).max(8);
@@ -25,7 +28,7 @@ export const guideDigest = text => createHash('sha256').update(text).digest('hex
 // One origin per editor task. Combine retries conservatively. A dropped edge
 // must never turn an inherited answer into an independent observation.
 export function combineEvidence(traces) {
-    const first = traces[0];
+    const first = traces.find(Boolean);
     if (!first) return;
     const edges = new Map();
     for (const trace of traces) {
@@ -36,8 +39,18 @@ export function combineEvidence(traces) {
             edges.set(key, {...link, stages: [...new Set([...previous, ...stages])]});
         }
     }
+    const origins = new Set(traces.flatMap(t => t ? [t.origin, ...(t.aliases || [])] : []));
+    origins.delete(first.origin);
+    const aliases = [...origins].slice(0, maxEdges);
     const external = traces.some(t => t?.external);
-    return {version: 1, origin: first.origin, ...(external && {external}), complete: !external && traces.every(t => t?.complete) && edges.size <= maxEdges,
+    const bounded = !external && edges.size <= maxEdges && origins.size <= maxEdges;
+    const complete = bounded && traces.every(t => t?.complete);
+    // An absent receipt leaves discovery unresolved. Preserve every known
+    // dependency across repeated merges. Overflow or an incomplete host
+    // trace cannot be upgraded by a later receipt.
+    const edgesComplete = !complete && bounded && traces.every(t => !t || t.complete || t.edgesComplete);
+    return {...(aliases.length && {aliases}), ...(edgesComplete && {edgesComplete}),
+        version: 1, origin: first.origin, ...(external && {external}), complete,
         edges: [...edges.values()].slice(0, maxEdges)};
 }
 
@@ -127,61 +140,140 @@ export function sameClaim(a, b) {
     return !!a && a.change === b.change && a.sdk === b.sdk && a.policy === b.policy && a.host === b.host;
 }
 
-// Resolve only exact, live revisions. A root may be reached through several
-// paths, but must itself qualify for the claim being scored. Never substitute
-// a newer revision or treat a broken link as the end of a valid chain.
-export function evidenceSummary(entries, candidates, contrary = []) {
-    const superseded = new Set(entries.flatMap(e => (e.links || []).filter(l => l.relation === 'supersedes').map(l => l.id)));
-    const live = new Map(entries.filter(e => last(e).status === 'curated' && !superseded.has(e.id) &&
-        last(e).outcome?.claim !== 'stale' && !last(e).outcome?.reversal).map(e => [e.id, e]));
-    const eligible = candidates.filter(e => live.has(e.id)).sort((a, b) => a.id.localeCompare(b.id));
-    const allowed = new Set(eligible.map(e => e.id));
-    const cache = new Map();
-    function resolve(entry, path = new Set()) {
-        if (!entry || path.has(entry.id) || path.size >= limits.entries) return null;
+const validRevision = n => Number.isSafeInteger(n) && n > 0;
+const outcomeOf = entry => last(entry).outcome;
+
+// The same snapshot answers three different questions. Is the observation
+// available? Can it veto advice? Which independent origins can it credit?
+// A directly checked and applied edit stands on its own. Recurrence,
+// discovery and copied proofs still need their pinned observations.
+export function evidenceGraph(entries, {capacity, now = Date.now(), derived, historical = false, currentIssue, active} = {}) {
+    const links = e => derived?.get(e.id) || e.links || [];
+    const superseded = new Set(entries.flatMap(e => links(e).filter(l => l.relation === 'supersedes').map(l => l.id)));
+    const deadlines = new Map(capacity?.records?.map(r => [r.id, r]));
+    const records = new Map(entries.map(e => [e.id, e]));
+    // A withheld observation can still prove two IDs are aliases. Restrict
+    // eligibility after joining identities, or revocation could add a vote.
+    const component = components(entries, e => observationKeys(outcomeOf(e)));
+    function baseExclusion(entry, counterexample = false) {
+        const {status, outcome, revision} = last(entry);
+        const record = deadlines.get(entry.id);
+        if (!validRevision(revision) || !records.has(entry.id) || last(records.get(entry.id)).revision !== revision)
+            return 'superseded';
+        if (capacity?.records && !(record?.expires > now)) return 'expired';
+        if ((record && record.revision !== revision) || superseded.has(entry.id)) return 'superseded';
+        if ((active && !active.has(entry.id)) || status !== 'curated' || entry.attribution === 'wrong') return 'withdrawn';
+        // An explicitly linked case stays historical during a release check.
+        // No later drift, cancellation or inconclusive check renews influence.
+        if (entry.release) return 'withdrawn';
+        if (counterexample) return;
+        if (outcome?.claim === 'stale' || outcome?.reversal || ['wrong', 'obsolete'].includes(outcome?.feedback))
+            return 'withdrawn';
+    }
+    function exclusion(entry) {
+        const reason = baseExclusion(entry);
+        if (reason || historical) return reason;
+        for (const link of links(entry)) {
+            if (link.relation !== 'contradicts') continue;
+            // Unattributed conflicts still withhold this case. A historical
+            // link to a specific withdrawal requires a live counterexample.
+            if (!link.id || !validRevision(link.revision)) return 'contradicted';
+            const peer = records.get(link.id);
+            if (peer && last(peer).revision === link.revision && availableCounterexample(peer)) return 'contradicted';
+        }
+    }
+    function parentOf(link, mode) {
+        const parent = records.get(link.id);
+        if (!parent || !validRevision(link.revision) || last(parent).revision !== link.revision || baseExclusion(parent)) return;
+        if (link.strategy && (!validRevision(link.strategy.revision) || parent.strategy?.id !== link.strategy.id ||
+            parent.strategy.revision !== link.strategy.revision || parent.strategy.status === 'disabled')) return;
+        if (link.kind === 'guidance' && (!link.derived || !parent.guides?.some(g =>
+            g.digest === link.derived && g.revision === link.revision))) return;
+        const prior = outcomeOf(parent);
+        if (!historical && prior?.issue && !active && !currentIssue?.(parent)) return;
+        // A v1 chain may retain a veto. Its incomplete SDK identity cannot
+        // establish the positive eligibility of a v2 descendant.
+        const refs = prior?.dependencies;
+        if (!historical && prior && (!refs?.complete || (refs.version !== 2 && mode !== 'negative'))) return;
+        return parent;
+    }
+    const caches = {positive: new Map(), dependencies: new Map(), discovery: new Map(), negative: new Map()};
+    function walk(entry, mode) {
+        // A counterexample cannot recursively veto its own parent through
+        // a derived contradiction. Its explicit ancestry is still mandatory.
+        if (!entry || (mode === 'negative' ? baseExclusion(entry, true) : exclusion(entry))) return null;
+        entry = records.get(entry.id);
+        const cache = caches[mode];
         if (cache.has(entry.id)) return cache.get(entry.id);
-        const trace = last(entry).outcome?.lineage;
-        if (!trace?.complete) return null;
-        const parents = trace.edges.filter(edge => edge.stages.includes('included'));
+        // In-progress is unresolved. A completed shared ancestor in a diamond
+        // can be reused only after each incoming edge passes parentOf.
+        cache.set(entry.id, null);
+        const o = outcomeOf(entry);
+        const trace = o?.lineage;
+        const discovery = mode === 'discovery';
+        const direct = o?.checked && o.applied && !o.rejected && !o.verifiedRepair;
+        if (discovery && !trace?.complete) return null;
+        if (trace?.external || (trace && !trace.complete && !(direct && trace.edgesComplete))) return null;
+        const parents = trace?.edges.filter(edge => edge.stages.includes('included')) || [];
+        const retry = o?.evolution?.retryOf;
+        if (retry && (discovery || !direct)) parents.push(retry);
         const roots = new Set();
-        if (!parents.length && allowed.has(entry.id)) roots.add(entry);
-        path.add(entry.id);
+        // Dispatch needs every contributor, including intermediate nodes
+        // in diamonds. Use exactly the positive walk, never discovery retries.
+        if (!parents.length || mode === 'dependencies') roots.add(entry);
         for (const link of parents) {
-            const parent = live.get(link.id);
-            if (!parent || last(parent).revision !== link.revision ||
-                (link.strategy && (parent.strategy?.id !== link.strategy.id ||
-                    parent.strategy.revision !== link.strategy.revision || parent.strategy.status === 'disabled')) ||
-                (link.kind === 'guidance' && !parent.guides?.some(g =>
-                    g.digest === link.derived && g.revision === link.revision))) return null;
-            const ancestors = resolve(parent, new Set(path));
+            const parent = parentOf(link, mode);
+            if (!parent) return null;
+            const prior = outcomeOf(parent);
+            if (link === retry && o.verifiedRepair) {
+                // A task ID alone cannot substitute for a verified experiment.
+                const aliases = observationKeys({lineage: trace, verifiedRepair: o.verifiedRepair});
+                if (!prior?.verifiedRepair || !observationKeys(prior).some(key => aliases.includes(key))) return null;
+            } else if (!prior?.lineage?.complete && (link !== retry || prior?.task !== o.task)) return null;
+            const ancestors = walk(parent, mode);
             if (!ancestors) return null;
             for (const ancestor of ancestors) roots.add(ancestor);
         }
         cache.set(entry.id, roots);
         return roots;
     }
-    // Connected components, not a greedy first match. A retry and a copy
-    // can bridge two IDs even if the joining record is read last.
-    const components = new Map();
-    for (const entry of eligible) {
-        const {task, lineage} = last(entry).outcome;
-        const group = components.get(task) || new Set([task]);
-        if (lineage) {
-            for (const alias of components.get(lineage.origin) || [lineage.origin]) group.add(alias);
-        }
-        for (const alias of group) components.set(alias, group);
+    const available = entry => !!walk(entry, 'positive');
+    const availableCounterexample = entry => !!walk(entry, 'negative');
+    const resolve = entry => walk(entry, 'discovery');
+    function independent(entry) {
+        if (!available(entry)) return false;
+        const o = outcomeOf(entry);
+        return !!o && !o.evolution?.retryOf && !o.verifiedRepair?.assisted && o.lineage?.complete !== false &&
+            !o.lineage?.edges.some(edge => edge.stages.includes('included'));
     }
+    const live = new Map(entries.filter(e => !exclusion(e)).map(e => [e.id, e]));
+    const summary = (candidates, contrary = []) => summarize({live, resolve, component}, candidates, contrary);
+    const dependencies = entry => walk(entry, 'dependencies');
+    return {live, resolve, dependencies, available, availableCounterexample, independent, component, summary, exclusion};
+}
+
+// Historical confirmations remain inspectable beside contrary results.
+// Active consumers reuse their current graph, including its exact deadlines.
+export function evidenceSummary(entries, candidates, contrary = []) {
+    return evidenceGraph(entries, {historical: true}).summary(candidates, contrary);
+}
+
+function summarize({live, resolve, component}, candidates, contrary) {
+    const eligible = candidates.filter(e => live.has(e.id) && last(live.get(e.id)).revision === last(e).revision)
+        .sort((a, b) => a.id.localeCompare(b.id));
+    const allowed = new Set(eligible.map(e => e.id));
     const uses = new Set(), discoveries = new Set(), validations = new Map();
     const roots = [], unresolved = [];
     for (const entry of eligible) {
         const o = last(entry).outcome;
         uses.add(o.task);
         const ancestors = resolve(entry);
-        if (!ancestors?.size) unresolved.push(reference(entry));
-        for (const root of ancestors || []) {
-            const component = components.get(last(root).outcome.task);
-            if (discoveries.has(component)) continue;
-            discoveries.add(component);
+        const qualified = [...(ancestors || [])].filter(root => allowed.has(root.id));
+        if (!qualified.length) unresolved.push(reference(entry));
+        for (const root of qualified) {
+            const identity = component(root);
+            if (discoveries.has(identity)) continue;
+            discoveries.add(identity);
             roots.push(reference(root));
         }
         if ((ancestors || o.lineage?.external) && o.applied && !o.rejected) {

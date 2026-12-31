@@ -1,5 +1,5 @@
 import {stripLessons} from '../../persistence/lessonText';
-import {evidenceSummary, sameClaim} from '../../persistence/evidenceLineage';
+import {evidenceGraph, sameClaim} from '../../persistence/evidenceLineage';
 import {stripStrategies} from './repairStrategies';
 import {dependencyIndex} from '../../persistence/memoryDependencies';
 import {shortcutLabels} from './decisionMemory';
@@ -36,6 +36,7 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
     if (!sdk) return miss('SDK unavailable');
     if (!publishingIntent(intent)) return miss('not a publishing request');
     const dependencies = dependencyIndex({files, targets, skills, capabilities});
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity, now});
     const eligible = state.entries.filter(entry => {
         const {outcome: prior, status} = entry.history.at(-1);
         return status === 'curated' && !prior?.lineage?.external && prior?.claim === 'local source pass' && prior.applied && prior.checked
@@ -50,8 +51,10 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
     let withheld = 'SDK, host or policy mismatch';
     const compatible = scoped.filter(entry => {
         const {outcome} = entry.history.at(-1);
-        const reason = entry.links?.some(link => link.relation === 'contradicts') ? 'conflicting evidence' :
-            dependencies.check(outcome.dependencies);
+        const reason = graph.exclusion(entry) === 'contradicted' ? 'conflicting evidence' :
+            !graph.available(entry) ? 'evidence unavailable' :
+            dependencies.check(outcome.dependencies) ||
+            (outcome.evolution?.assistant && !dependencies.sameSkills(outcome.dependencies.skills) && 'assigned skills changed');
         if (!reason && outcome.host === host && outcome.sdk === sdk && outcome.policy === registryPolicyRevision) return true;
         withheld = reason || 'SDK, host or policy mismatch';
         check(entry, reason === 'SDK export removed' ? 'disproved' : 'unresolved', withheld);
@@ -116,7 +119,7 @@ export function retrieveRepairs({state, files, intent, targets, host, sdk, publi
         const similarity = semantic ? Math.max(0, cosineSimilarity(query, buildSemanticEmbedding(description))) : 0;
         const freshness = 1 / (1 + Math.max(0, now - updated) / day);
         const peers = compatible.filter(e => sameClaim(e.history.at(-1).outcome, outcome));
-        const reuse = Math.min(5, evidenceSummary(state.entries, peers).roots.length);
+        const reuse = Math.min(5, graph.summary(peers).roots.length);
         const score = exact * 10 + lexical + similarity + freshness + reuse / 5;
         ranked.push({source: 'repair', scope: 'workspace', revision: entry.id + '/' + revision,
             use: 'historical evidence', priority: 10, sharing: 'ask', text, bytes: Buffer.byteLength(text),

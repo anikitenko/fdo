@@ -230,3 +230,30 @@ test('a fresh grant is needed after switching between CLI and API. A shared draf
     expect(ask.mock.calls[0][0].destination).not.toBe(ask.mock.calls[1][0].destination);
     expect(withoutRepairReferences(excerpt)).not.toContain(excerpt);
 });
+
+test.each(['revoked', 'expired', 'additional skill'])('structural advice is withheld for %s evidence', (change) => {
+    const ctx = moved();
+    const entry = ctx.state.entries[0];
+    if (change === 'revoked')
+        prior(ctx).lineage = {
+            version: 1,
+            origin: 'origin',
+            complete: true,
+            edges: [{id: 'removed', revision: 1, kind: 'guidance', stages: ['included']}],
+        };
+    if (change === 'expired') ctx.state.capacity = {records: [{id: entry.id, expires: 1}]};
+    if (change === 'additional skill') ctx.skills = [{name: 'changed', content: 'new'}];
+    expect(retrieveStrategies(ctx)).toEqual([]);
+});
+
+test('Patch B structural strategies distinguish package inputs from ordinary source files', () => {
+    const ctx = moved();
+    ctx.files.push({path:'/clock.ts', content:'export const tick = 1'}, {path:'/blocked.ts', content:'export const done = true'});
+    expect(retrieveStrategies(ctx)).toHaveLength(1);
+    expect(retrieveStrategies({...ctx, files:[...ctx.files, {path:'/package-lock.json', content:'{}'}]})).toEqual([]);
+    const manifest = ctx.files.find(f=>f.path==='/package.json');
+    const value = JSON.parse(manifest.content);
+    value.dependencies['test-module'] = '1.0.0';
+    manifest.content = JSON.stringify(value);
+    expect(retrieveStrategies(ctx)).toEqual([]);
+});

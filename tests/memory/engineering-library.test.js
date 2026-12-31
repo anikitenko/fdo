@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {createStorageWorker} from '../../src/utils/persistence/storageWorkerClient';
+import {createHash, randomUUID} from 'node:crypto';
 import {createCodingMemory} from '../../src/utils/persistence/codingMemory';
 import {openCodingMemoryDatabase} from '../../src/utils/persistence/codingMemoryDatabase.cjs';
 import {createCodingContext} from '../../src/utils/ai/gateway/codingContext';
@@ -583,4 +585,82 @@ describe.each(['retry', 'coalescing'])('%s v1', kind => {
         expect(excluded.previews).toHaveLength(0);
         expect(excluded.prompts[0]).not.toContain(expected);
     }, 60000);
+});
+
+// A restored backup can contain a contribution alongside a different
+// protected envelope. Change only that envelope, never reissue the grant.
+test.each(['unchanged', 'legacy', 'missing parent', 'changed lineage', 'superseded', 'review', 'dependencies'])(
+    'Patch C · worker restart preserves history and checks grant support · %s', async mode => {
+        const filename = path.join(dir, 'cases.sqlite');
+        const start = () => {
+            const worker = createStorageWorker('Coding memory', 'codingMemoryWorker.cjs', () => ({filename}));
+            memory = createCodingMemory(worker, services);
+            return worker;
+        };
+        let worker = start();
+        try {
+            await approve();
+            await subscribe(finops, 'AWS');
+            expect((await prepare()).prompt).toContain(text);
+            const original = await read(aws);
+            const destination = await read(finops);
+            await worker.close();
+            const raw = db.execute('read', {scope: aws}).rows[0];
+            const saved = JSON.parse(Buffer.from(raw.payload));
+            const latest = saved.history.at(-1);
+            const o = latest.outcome;
+            if (mode === 'legacy') o.dependencies.version = 1;
+            if (mode === 'dependencies') o.dependencies.tests = '1'.repeat(64);
+            if (mode === 'changed lineage') o.lineage.origin = randomUUID();
+            if (mode === 'missing parent') o.lineage.edges.push({kind:'repair',id:randomUUID(),revision:1,stages:['included']});
+            if (mode === 'superseded') {
+                saved.history.push({...latest, supersedes:latest.revision, revision:latest.revision+1});
+                saved.strategy.caseRevision++;
+            }
+            if (mode === 'review') saved.strategy.revision++;
+            const sql = new DatabaseSync(filename);
+            try {
+                sql.prepare('UPDATE entries SET payload=? WHERE scope=? AND id=?')
+                    .run(Buffer.from(JSON.stringify(saved)), aws, source.id);
+            } finally { sql.close(); }
+            worker = start();
+            const restored = await read(aws);
+            expect(restored.error).toBeUndefined();
+            expect(restored.token).toBe(original.token);
+            expect(restored.entries[0].history).toEqual(saved.history);
+            expect(restored.entries[0].strategy).toEqual(saved.strategy);
+            expect(restored.capacity.records[0].expires).toEqual(original.capacity.records[0].expires);
+            expect((await read(finops)).token).toBe(destination.token);
+            if (['legacy','missing parent'].includes(mode))
+                expect(await send(aws,'lessonPreview',choice())).toHaveProperty('error');
+            const ask = jest.fn(async () => true);
+            const prepared = await prepare(finops,{ask});
+            expect(prepared.prompt.includes(text)).toBe(mode === 'unchanged');
+            expect(ask).toHaveBeenCalledTimes(mode === 'unchanged' ? 1 : 0);
+            expect(db.execute('read',{scope:aws}).rows[0].contribution).toEqual(raw.contribution);
+            expect((await read(aws)).token).toBe(original.token);
+            expect((await read(finops)).token).toBe(destination.token);
+        } finally { await worker.close(); }
+    });
+
+test('an unbound pre-C grant remains inspectable but only fresh explicit approval can replace it', async () => {
+    await approve();
+    await subscribe(finops, 'AWS');
+    const {token, rows:[row]} = db.execute('read', {scope:aws});
+    const prior = JSON.parse(Buffer.from(row.contribution));
+    const manifest = JSON.parse(after[0].content);
+    const o = source.history.at(-1).outcome;
+    // Exact pre-C applicability digest for this guide/skill/lock-free fixture.
+    prior.conditions = createHash('sha256').update(JSON.stringify([o.host,o.sdk,o.policy,[],[],[],
+        manifest.dependencies,manifest.devDependencies,manifest.fdo?.compatibility])).digest('hex');
+    expect(db.execute('publishLesson',{scope:aws,id:source.id,token,payload:Buffer.from(JSON.stringify(prior))})).toBe('ok');
+    const before = await read(aws);
+    db.close();
+    open();
+    expect((await prepare()).prompt).not.toContain(text);
+    expect(await read(aws)).toEqual(before);
+    expect(before.library.outgoing[0]).toMatchObject({id:source.id,expires:prior.expires});
+    await approve();
+    expect((await prepare()).prompt).toContain(text);
+    expect((await read(aws)).capacity.records).toEqual(before.capacity.records);
 });

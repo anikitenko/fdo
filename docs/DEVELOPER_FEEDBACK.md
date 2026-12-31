@@ -2,6 +2,33 @@
 
 The headless workspace CLI and the stdio MCP service share the strict v1 Zod contract in services/feedback/contract.mts. The portable JSON Schema is contracts/developer-feedback-v1.schema.json. An observation is portable. A review decision belongs to the receiving maintainer. Import always starts at reported, including a report exported from a reviewed store. Existing identical IDs are idempotent. Conflicting contents fail. Unknown schema versions and fields fail closed. Introduce a new contract and reader before emitting incompatible fields.
 
+## Review an improvement opportunity locally
+
+In the editor or companion, open **Memory & Knowledge → Overview → Review opportunities**. You can also select **Improvement opportunities** directly. For local record status and navigation see [Read Memory & Knowledge](AI_CODING_AGENT.md#read-memory--knowledge). Inspection reads local evidence. It makes no provider request, runs no experiment and creates no feedback record. For future observations, **Workspace memory** offers **Enable memory for this workspace** and **Record checked AI repairs**.
+
+1. Choose **Review evidence**. Compare independent roots with task occurrences, distinct checks, recoveries, competing successes and unresolved observations. **How these counts work** explains which observations qualify. Retries and repeated checks add no votes. The default suggestion threshold is three roots. Change **Minimum independent roots** (1–64) under **Workspace settings** below the list and choose **Save settings**.
+2. Use **Save assessment** to record a likely cause and severity as a local hypothesis. Under **Compare versions**, choose **Review as equivalent** only after establishing a shared cause. Each variant keeps its own eligibility. **Withdraw review** clears the assessment and equivalence. **Dismiss** or **Snooze for 24 hours** keeps the evidence. Use **Show dismissed and snoozed** to restore it, or **Inspect source** to review or forget a case.
+3. To prepare a draft, enable **Allow local report export** and save settings. This defaults to off. Choose **Prepare report** for an eligible group. For one severe observation, choose an eligible root under **Single case** and select **Prepare single-case report**, even below threshold.
+4. Inspect **Exact portable JSON**. **Explanation** and **Synthetic reproduction** accept up to 512 characters each using a limited English vocabulary. Try “Repeat with an empty input.” Choose **Validate edits** and review the updated JSON. Omit names, paths, code, links, credentials and private details. Use the [private security process](../SECURITY.md) for sensitive findings.
+5. Check **I reviewed the exact JSON and approve local export**, choose **Export report** and select a new local `.json` file. Cancelling leaves the draft in the current review. Changes to evidence or permissions require a fresh review. Unsaved drafts are temporary.
+
+Export saves a **reported** v1 observation in the private plaintext Developer Feedback store (`~/.fdo-feedback` by default, or `FDO_FEEDBACK_STORE`) and writes the chosen file. Protect both copies. Forgetting a case or withdrawing an assessment cannot recall an export. This workflow publishes nothing and grants no permission to change code.
+
+### Recover a partial local export
+
+If FDO says **The JSON file was written**, check the location you chose. The local feedback transaction may have been blocked or its result may be unknown. Review the displayed JSON again. To finish saving that exact observation, check **I approve saving this exact report to local feedback only** and choose **Save to local feedback only**. This checks current evidence again and uses the original ID and content. It never reads, replaces or deletes the chosen file. Any edits made to the file stay separate.
+
+Reload, navigation and stale evidence end the current approval. After an interruption or crash, check the chosen file and use `feedback inspect REPORT_ID` in the same private store. If you have an intact reviewed file, you can validate and explicitly import that original file using the existing CLI. Verify its contents first. A conflicting ID needs investigation. Starting a new report can create a second ID.
+
+A receiving maintainer can validate and import the file into an independent store using the [workspace CLI](WORKSPACE_CLI.md). Run these commands from the checkout with the report saved as `observation.json`.
+
+```sh
+node dist/cli/fdo.cjs --json feedback validate observation.json
+node dist/cli/fdo.cjs --json feedback --store "$HOME/.fdo-feedback-review" import observation.json
+```
+
+Inspect the returned ID with `feedback --store "$HOME/.fdo-feedback-review" inspect REPORT_ID`. A new import starts at **reported**. Reproduce the synthetic steps independently before making a maintainer decision. The local assessment and recurrence count cannot confirm a defect.
+
 ## Share your first observation with Developer Insights
 
 1. Open **Developer Insights → Load issues** to check existing issues labeled `dev-feedback` in `anikitenko/fdo`. Select an issue title to read its description and comments.
@@ -64,9 +91,56 @@ The store uses local SQLite transactions and a 1,000-report ceiling. A newer dat
 
 MCP exposes fdo_get_feedback_schema in documentation mode and the feedback_schema and feedback_guidelines resources under fdo://toolkit/v1/. With an authorized workspace fdo_create_feedback returns a sanitized report, fdo_validate_feedback validates it, and fdo_request_feedback_submission returns APPROVAL_REQUIRED. Clients retain their own artifact. The default MCP session retains artifacts locally in memory. An operator may explicitly configure project-scoped persistence and overview access. Use the same workflow from an external software factory with the official skill and a user-selected workspace.
 
-After reproduction and maintainer review, run issue-preview ID --repo OWNER/REPO. The destination and Markdown are local preview data. Search the target repository for the fingerprint, review the destination, title and every field, then submit using GitHub's authenticated issue form. Keep private findings within the [security reporting process](../SECURITY.md). Record the issue or fix reference during review. Follow normal platform PR, regression test, release and skill-update procedures. Importing evidence never applies a fix.
+### Review a saved report in Memory & Knowledge
 
-For API publication, supply the exact preview digest to feedback submit ID --repo OWNER/REPO --approve DIGEST and set FDO_FEEDBACK_GITHUB_TOKEN to a token restricted to Issues write on the chosen repository. The launcher forwards this credential only to issue-lookup, reconcile and submit. Inspect the entire preview before approving and independently confirm the content is appropriate for the repository. The API adapter reserves the destination and fingerprint before sending. A known successful retry returns the same issue URL. An interrupted request with an uncertain outcome leaves its reservation pending. Use issue-lookup to identify the issue. Run feedback reconcile ID ISSUE_NUMBER --repo OWNER/REPO to verify its fingerprint through GitHub and attach the link to the pending reservation. If lookup finds nothing, leave the reservation pending until the remote outcome is established. No automatic retries or third-party telemetry.
+A saved report starts **reported**. It is fine to leave it there. Repeated occurrences, a local assessment and a successful file save confer no GitHub permission. For suspected vulnerabilities, isolation concerns or private evidence follow [SECURITY.md](../SECURITY.md). Never paste credentials, workspace data or private logs into an issue.
+
+1. Use **Improvement opportunities → Review evidence → GitHub publication**. Enter the saved report ID and choose **Inspect local report**. Use **Inspect saved report** to compare the exact local record with your export. A report from a previous session needs the UUID from the reviewed export or local CLI. The original eligible selection, local sharing, OS-protected receipt and same profile must still be available. For a partial export, use the separate local save first. Reusing the exact ID preserves the observation without any new approval.
+2. Have an authorized operator reproduce the claim independently. In that same local profile use `feedback inspect ID` and record the result with `feedback review ID confirmed --evidence CHECK_REFERENCE`. An authorized feature decision can use `accepted`. Use a short non-sensitive evidence reference. This is a trusted local operator decision. No remote maintainer account is verified by that command. Inspect again in the desktop. If the evidence changed, stop and review the new selection.
+3. Choose **anikitenko/fdo** or **anikitenko/fdo-sdk** yourself. Prepare each action separately. The host needs `FDO_FEEDBACK_GITHUB_TOKEN` supplied privately at launch with access only to the chosen repository. Read actions require issue read access. Creation requires issue write access. Never supply a token to a renderer, workspace, plugin, prompt, report or command argument. The local preview is available without sending anything.
+4. Search sends the repository and public fingerprint. Review possible matches yourself. **Link an existing issue** verifies its repository, issue number and issue type and stores the local association. It creates no comment. For **Create a public issue**, verify the destination, API operation, title, labels and the entire scrollable Markdown body. **Inspect exact JSON** reveals the escaped payload. **Copy issue JSON** uses the system clipboard. A prepared preview stays local. Without GitHub access, inspect locally and leave the transfer unapproved. Check the action approval and activate the named button only if public transfer is intended. Cancel to discard. Approval expires within five minutes or sooner on evidence expiry. Changes to review, selection, permission, document or destination require another preview.
+5. Check the result locally. **Created** (ledger state `submitted`) requires a matching creation response. **Linked issue** (`associated`) verifies a link without claiming authorship. **Related history** means another observation shares the duplicate guard. It does not verify a link for this observation. **Historical link** records an older URL. **Unresolved history** lacks the original payload identity. **Related publication pending** requires inspecting the original report. If a late creation response identifies a different issue from one linked during the request, inspect both URLs before taking any further action. **Publication pending** can mean that GitHub created an issue but the client lost the response. Do not resubmit from another store or a browser. After checking the original repository, use the original report and **Check a pending publication** with the exact issue number. This read compares the current issue with the approved payload. If labels, title or body differ, leave it pending and investigate. A copied marker, closed issue, no search results or a timeout cannot establish what happened.
+
+This workflow has no browser submission transport. The separate Developer Insights example opens a prefilled form and transfers its fields to the browser and GitHub. Treat that as a handoff of unknown outcome. It cannot reconcile or reserve an API submission. Do not combine the two workflows for the same finding.
+
+### CLI approval and recovery
+
+The following commands illustrate separate operator choices. Run only the action you intend. Prefix each with `node dist/cli/fdo.cjs --json`. For an explicit profile place `--store DIRECTORY` immediately after `feedback` on every invocation. Replace `ID`, `NUMBER` and `APPROVAL` yourself. Use the exact `approval` field returned by that action's current preview, including its expiry prefix. The stable `digest` alone cannot authorize a transfer.
+
+| Local preview | Separately approved API action |
+| --- | --- |
+| `feedback issue-preview ID --repo anikitenko/fdo --purpose lookup` | `feedback issue-lookup ID --repo anikitenko/fdo --approve APPROVAL` |
+| `feedback issue-preview ID --repo anikitenko/fdo --purpose link --number NUMBER` | `feedback link ID NUMBER --repo anikitenko/fdo --approve APPROVAL` |
+| `feedback issue-preview ID --repo anikitenko/fdo --purpose submit` | `feedback submit ID --repo anikitenko/fdo --approve APPROVAL` |
+| `feedback issue-preview ID --repo anikitenko/fdo --purpose reconcile --number NUMBER` | `feedback reconcile ID NUMBER --repo anikitenko/fdo --approve APPROVAL` |
+
+The launcher only forwards the scoped GitHub credential to the four API actions. A CLI action explicitly approves a reviewed portable observation. It has no access to the desktop's private memory selection. CLI preview defaults to submit. Review any destination change independently. Only the first ten candidate links are returned, with completeness and truncation information. Search results may be stale even when the service reports a complete result. Use `feedback inspect ID` to compare local status, submission key, originating ID and revision, and verified URL. A definite rejection may permit another manual action after checking authentication and labels. Unknown outcomes remain pending across restarts. Closing or forgetting local evidence does not change public history.
+
+### One local profile
+
+Desktop and CLI default to `~/.fdo-feedback` or use `FDO_FEEDBACK_STORE`. To share a profile across launches select the same absolute private directory. A GUI launch may inherit a different environment from the shell. Persistent MCP requires an explicitly matching `--feedback-store`, a workspace and a project. It cannot send or approve an issue. Different directories, separate machines and portable copies have independent reservations. Membership changes can extend a duplicate guard to related observations. Separating a group cannot remove a previous guard.
+
+The first store operation upgrades older databases transactionally to v5. Back up a closed profile before upgrading. Original reports, reviews, historical URLs and pending reservations survive. Pre-upgrade reports and imported files lack a desktop selection receipt. Use the existing independent CLI review process for them. A pending legacy row without the original approved digest cannot be safely matched automatically. Older versions refuse v5. Avoid sending from a restored or copied database until intervening activity has been investigated. Moving the database also changes its physical identity and invalidates previous approvals and desktop bindings. Report deletion and pruning remove linked local receipts but keep publication keys, aliases, digests, state and issue URLs to prevent duplicate attempts.
+
+## Rechecking a released fix locally
+
+Open **Memory & Knowledge → Improvement opportunities → Release checks**. Opening the view neither executes a check nor contacts GitHub. A verified issue link, maintainer review, a closed issue and a new installed version do not by themselves retire a repair. Published issues, review state and local repair guidance have separate lifetimes.
+
+The current catalog has one **synthetic host checker pair** for offline qualification and no public releases. Normal installations therefore show an unavailable reason. Do not use a real report, GitHub account, credential or production profile for rehearsal. Use the local production build and isolated native test from the repository root.
+
+```sh
+npm run build
+npm run test:e2e -- tests/e2e/feedback-publication.spec.js --grep 'release check' --workers=1 --retries=0
+```
+
+The test provisions temporary scanner builds, an editor profile, a local review and a mocked submission. It exercises these decisions in the actual interface.
+
+1. Open **Check details**. Review the exact issue, lesson, original source, installed build, protected checks and recorded baseline. After a link, compare the measured original and workaround separately from the replacement build. The selection needs learning and local report sharing enabled. Use the original snapshot without the workaround. FDO never removes it for you.
+2. **Review release link** and explicitly confirm the affected check. A measured original failure and passing workaround create a local hold. A linked lesson stays out of reuse while awaiting a separate check.
+3. After independent installation of the exact approved build, reload memory. **Review recheck** and approve **Run local recheck** once. The check must pass the original behavior and both control cases without the workaround. **Cancel check** retires an outstanding request before commit.
+4. **Workaround retired** applies only to the measured artifact and environment. For unavailable, interrupted or unresolved results, read the reason and reload before retrying. No old request resumes on startup. History stays within the original retention period. Forgetting does not remove an exported report or change GitHub.
+
+The runner cannot test arbitrary projects or SDK packages. Keep the original memory profile backed up before testing an older binary. See [the Phase 8 architecture and evidence](MEMORY_EVOLUTION_ARCHITECTURE.md#phase-8--authorized-release-revalidation) for the trust boundary, exact digests, migration and failure behavior.
 
 ## Developer Insights
 
@@ -107,7 +181,7 @@ The [reference CI workflow](examples/plugin-feedback.yml) runs verification and 
 | feature | Proposed optional improvement |
 | other | Engineering observation outside the current taxonomy |
 
-Feedback issue-lookup ID --repo OWNER/REPO explicitly queries GitHub for up to ten candidates by fingerprint before publishing. It sends the destination and fingerprint only. Use the credential as described for submit, with read access sufficient for lookup. Review candidate issues yourself. Accepted bug, documentation and enhancement categories receive corresponding standard GitHub labels in the preview. Explicit authentication, rate-limit and validation rejections allow a later manual retry. Uncertain outcomes remain reserved. Inspect includes issue links, related IDs and local review history. A store supports up to 128 review events per finding and 2,000 publication reservations.
+Accepted bug, documentation and enhancement categories receive corresponding standard GitHub labels in the preview. A store supports up to 128 review events per finding and 2,000 publication reservations.
 
 ## Boundaries and troubleshooting
 
@@ -118,7 +192,7 @@ Feedback issue-lookup ID --repo OWNER/REPO explicitly queries GitHub for up to t
 | Developer Insights | Fixed public GitHub repository, anonymous bounded HTTPS reads and text-only issue descriptions and comments. The developer chooses when to open a prefilled URL in the browser. |
 | Diagnostics | Two synchronous allowlisted scopes, launcher deadline and signal handling, no scans or log uploads. A diagnostic snapshot is separate until its author chooses fields to include. |
 | Assistant | Operator-enabled skill or configured MCP tools can suggest drafts. The operator reviews and edits evidence. Findings are data and confer no new tool or workspace privileges. |
-| Publication | Only confirmed or accepted observations can generate a preview. Security, isolation and explicitly private reports are blocked. GitHub destination, body, labels, title and local review revision participate in approval. No MCP approval parameter. Tokens stay in a selected CLI process. A mislabeled sensitive finding still requires human detection. |
+| Publication | Only confirmed or accepted observations can generate a preview. Security, isolation and explicitly private reports are blocked. GitHub destination, body, labels, title and local review revision participate in approval. No MCP approval parameter. Only the trusted host or selected CLI transport receives the token. A mislabeled sensitive finding still requires human detection. |
 | Telemetry | No feedback contents enter the desktop Langfuse or observability stores. CLI results report operation status to their caller. |
 
 Export creates a new file atomically on a filesystem supporting hard links. If an export destination exists, choose a new filename. Report imports from another project remain unverified. Re-select evidence and review when aggregating. Missing capabilities, uncertainty about redaction or conflicting report IDs should remain visible to the reviewer.

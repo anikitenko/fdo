@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fingerprint, parseReport } from './contract.mts';
+import { bindPublicationAliases, installPublications, publicationStatus } from './publications.mjs';
 
 export const statuses = [
     'reported',
@@ -16,13 +18,37 @@ export const statuses = [
     'resolved',
     'regression-verified',
 ];
-export function withStore(directory = path.join(os.homedir(), '.fdo-feedback'), operation) {
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+// Resolve the same profile even before its first use, without creating it on
+// inspection. Preserve the restriction against a symlink at the chosen leaf.
+export function feedbackDirectory(directory) {
+    const target = path.resolve(directory || process.env.FDO_FEEDBACK_STORE || path.join(os.homedir(), '.fdo-feedback'));
+    let parent = target;
+    while (!fs.lstatSync(parent, { throwIfNoEntry: false })) {
+        const next = path.dirname(parent);
+        if (next === parent) throw Error('Unavailable feedback directory');
+        parent = next;
+    }
+    if (target === parent && !fs.lstatSync(target).isDirectory())
+        throw Error('Use a private owner-only feedback directory');
+    return path.join(fs.realpathSync(parent), path.relative(parent, target));
+}
+
+export function feedbackIdentity(db) {
+    const file = fs.realpathSync(db.prepare('PRAGMA database_list').all().find(entry => entry.name === 'main').file);
+    const stat = fs.statSync(file, { bigint: true });
+    const id = db.prepare('SELECT id FROM feedback_profile').get().id;
+    return createHash('sha256').update(JSON.stringify([id, file, String(stat.dev), String(stat.ino)])).digest('hex');
+}
+
+export function withStore(directory, operation, {existing=false}={}) {
+    directory = feedbackDirectory(directory);
+    if (!existing) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const st = fs.lstatSync(directory);
     if (!st.isDirectory() || (process.getuid && (st.uid !== process.getuid() || st.mode & 0o077)))
         throw Error('Use a private owner-only feedback directory');
     const file = path.join(directory, 'feedback.sqlite');
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (existing && !stat) throw Error('Existing feedback database required');
     if (stat) {
         if (!stat.isFile() || stat.nlink !== 1) throw Error('Unsafe database file');
     }
@@ -57,7 +83,8 @@ export function withStore(directory = path.join(os.homedir(), '.fdo-feedback'), 
             CREATE INDEX reports_status ON reports(status);
             CREATE INDEX reports_group ON reports(coalesce(groupOverride,signature));
             PRAGMA user_version=4`);
-        if (version > 4) throw Error('Unsupported feedback store version');
+        if (version <= 4) installPublications(db);
+        if (version > 5) throw Error('Unsupported feedback store version');
         const result = operation(db);
         db.exec('COMMIT');
         return result;
@@ -78,6 +105,7 @@ export function save(db, report) {
             fingerprint(report),
             Date.now(),
         );
+        bindPublicationAliases(db, report.id);
     }
     return { id: report.id, created: !existing };
 }
@@ -89,17 +117,20 @@ export function details(db, id) {
         .prepare('SELECT id FROM reports WHERE coalesce(groupOverride,signature)=? AND id<>? ORDER BY id')
         .all(signature, id)
         .map((item) => item.id);
-    const issues = db
-        .prepare('SELECT repo,url FROM submissions WHERE fingerprint=? ORDER BY repo')
-        .all(signature);
+    const report = parseReport(JSON.parse(row.body));
+    const submissions = db
+        .prepare('SELECT * FROM submissions WHERE key IN (SELECT publication FROM report_publications WHERE id=?) ORDER BY repo')
+        .all(id);
     const reviews = db
         .prepare('SELECT status,evidence,at FROM reviews WHERE reportId=? ORDER BY revision')
         .all(id);
     return {
         related,
-        issues,
+        issues: submissions.map(({repo,url})=>({repo,url})),
+        publications: submissions.map(item=>({...publicationStatus(item,report),key:item.key,
+            reportId:item.reportId,revision:item.revision})),
         reviews,
-        report: parseReport(JSON.parse(row.body)),
+        report,
         fingerprint: row.groupOverride ?? row.signature,
         status: row.status,
         review: row.review,
@@ -214,7 +245,8 @@ export function overview(db, filters, scope) {
     const summary = summarize(rows);
     const reserved = new Set(
         db
-            .prepare('SELECT DISTINCT fingerprint FROM submissions')
+            .prepare(`SELECT DISTINCT coalesce(groupOverride,signature) AS fingerprint
+                FROM reports WHERE id IN (SELECT id FROM report_publications)`)
             .all()
             .map((row) => row.fingerprint),
     );

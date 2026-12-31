@@ -598,7 +598,8 @@ function createSummary(report) {
     return lines.join('\n');
 }
 
-export async function runPromptAblation({outputDirectory = path.resolve('benchmarks/prompt-ablation')} = {}) {
+// The checked-in 1.16.1 report is historical. New runs use the installed SDK.
+export async function runPromptAblation({outputDirectory = path.resolve('artifacts/prompt-ablation')} = {}) {
     const sdkPackage = JSON.parse(fs.readFileSync(path.resolve('node_modules/@anikitenko/fdo-sdk/package.json'), 'utf8'));
     const index = getCachedFdoSdkKnowledgeIndex();
     if (index.authoringApi?.package?.version !== sdkPackage.version) throw new Error('Validated SDK evidence and installed SDK package versions differ.');

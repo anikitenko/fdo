@@ -23,6 +23,8 @@ const workspace = n => [...Object.entries(publishingFixture()).map(([file, conte
 const services = {publish: checkPublishingWorkspace, host: () => '1.0.0', sdk: () => 'a'.repeat(64)};
 const latest = entry => entry.history.at(-1).outcome;
 const find = (state, id) => state.entries.find(entry => entry.id === id);
+const references = (state, n) => retrieveRepairs({state, files: workspace(n), targets: ['/private-view.ts'],
+    intent: 'Fix the ZIP export failure', sdk: services.sdk(), host: services.host(), publish: services.publish});
 let db, memory, capture, directory;
 const read = () => memory({op: 'read'});
 const update = async command => memory({...command, token: (await read()).token});
@@ -86,6 +88,65 @@ test('#64 keeps an incremental 17 → 5 change separate from a local source pass
         alternatives: [latest(find(state, rejected.id)).candidate]});
     expect(JSON.stringify(encryptDiagnostic.mock.calls)).not.toMatch(/private task|private-view|clearTimeout|sk-secret|package\.json/);
 });
+
+test.each([true, false])('#64 retains the same task’s 5 → 0 pass without crediting a new discovery (trace %s)', async traced => {
+    if (!traced) {
+        const invoke = createCodingMemory({request: db.execute}, services);
+        memory = command => invoke('one', command);
+    }
+    const partial = await check(5);
+    await apply(partial, 5);
+    const clean = await check(0, {before: workspace(5)});
+    await apply(clean, 0);
+    db.close();
+    db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+    const reopened = createCodingMemory({request: db.execute}, services);
+    const state = await reopened('one', {op: 'read'});
+    const entry = find(state, clean.id);
+    expect(latest(entry)).toMatchObject({claim: 'local source pass', initial: 5, remaining: 0, applied: true});
+    expect(!!latest(entry).lineage).toBe(traced);
+    expect(entry.links).toContainEqual({relation: 'supersedes', id: partial.id, revision: 3});
+    expect(entry.evidenceSummary.roots).toEqual([]);
+    expect(references(state, 17)).toEqual([]);
+    expect(references(state, 5)).toMatchObject([{revision: clean.id + '/3', text: expect.stringContaining('5 findings to zero')}]);
+});
+
+test.each(['superseded', 'forgotten', 'expired', 'revised'])(
+    '#64 a %s included parent blocks its dependent repair but leaves independent evidence available', async reason => {
+        const superseding = reason === 'superseded';
+        const remaining = superseding ? 5 : 0;
+        const parent = await check(remaining);
+        await apply(parent, remaining);
+        const expires = (await read()).capacity.records.find(r => r.id === parent.id).expires;
+        // Simulate an explicit included edge in the host receipt, independent of retry association.
+        // Advance the storage clock so the parent can expire before either later observation.
+        const now = Date.now() + 86400000;
+        const invoke = createCodingMemory({request: (op, data) => db.execute(op, data, now)}, services);
+        const edge = {id: parent.id, revision: 3, kind: 'repair', stages: ['retrieved', 'included']};
+        memory = command => invoke('one', command, {trace: {version: 1, origin: randomUUID(), complete: true,
+            edges: command.task === 'independent' ? [] : [edge]}});
+        const clean = await check(0, {before: workspace(5), task: superseding ? 'private task' : 'dependent'});
+        await apply(clean, 0);
+        const other = await check(0, {before: workspace(3), task: 'independent'});
+        await apply(other, 0);
+        const state = await read();
+        expect(latest(find(state, clean.id)).lineage.edges).toEqual([edge]);
+        if (superseding) expect(find(state, clean.id).links).toContainEqual({relation: 'supersedes', id: parent.id, revision: 3});
+        else expect(references(state, 5)).toMatchObject([{revision: clean.id + '/3'}]);
+
+        if (reason === 'forgotten') await update({op: 'forget', id: parent.id});
+        if (reason === 'revised') await update({op: 'feedback', id: parent.id, feedback: 'helpful', correction: ''});
+        db.close();
+        db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+        const later = reason === 'expired' ? expires : now;
+        const reopened = createCodingMemory({request: (op, data) => db.execute(op, data, later)}, services);
+        const retained = await reopened('one', {op: 'read'});
+        if (reason === 'revised') expect(find(retained, parent.id).history.at(-1).revision).toBe(4);
+        if (['forgotten', 'expired'].includes(reason)) expect(find(retained, parent.id)).toBeUndefined();
+        expect(find(retained, clean.id)).toBeDefined();
+        expect(references(retained, 5)).toEqual([]);
+        expect(references(retained, 3)).toMatchObject([{revision: other.id + '/3'}]);
+    });
 
 test('duplicate resume and completion do not reinforce, a distinct confirmed task does, a later failure is revision-specific', async () => {
     const [first, duplicate] = await Promise.all([check(0), check(0)]);
@@ -250,4 +311,160 @@ test('learning ranks only observed protected tests for the same source and test 
     expect(JSON.stringify((await read()).entries)).not.toMatch(/sensitive test text|logic\.test\.ts/);
     await update({op:'learning',enabled:false});
     expect(await hints()).toEqual({});
+});
+
+test('a lost dispatch receipt cannot erase known included evidence during a same-task retry', async () => {
+    const original = await check(0, {task: 'original'});
+    await apply(original, 0);
+    const invoke = createCodingMemory({request: db.execute}, services);
+    const inherited = {version: 1, origin: randomUUID(), complete: true, edges: [
+        {kind: 'repair', id: original.id, revision: 3, stages: ['included']},
+    ]};
+    memory = command => invoke('one', command, {trace: inherited});
+    const partial = await check(5);
+    await apply(partial, 5);
+    memory = command => invoke('one', command);
+    await apply(await check(0, {before: workspace(5)}), 0);
+    await update({op: 'forget', id: original.id});
+    db.close();
+    db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+    const reopened = createCodingMemory({request: db.execute}, services);
+    const state = await reopened('one', {op: 'read'});
+    expect(state.entries).toHaveLength(2);
+    expect(references(state, 5)).toEqual([]);
+});
+
+test.each([[false,false], [false,true], [true,false], [true,true]])(
+    'A.2 #64 applies independently with partial receipt %s and replacement receipt %s', async (first, second) => {
+        const invoke = createCodingMemory({request: db.execute}, services);
+        const receive = enabled => command => invoke('one', command, enabled ?
+            {trace:{version:1, complete:true, origin:randomUUID(), edges:[]}} : {});
+        memory = receive(first);
+        await apply(await check(5), 5);
+        memory = receive(second);
+        const final = await check(0, {before: workspace(5)});
+        await apply(final, 0);
+        db.close();
+        db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+        const reopened = createCodingMemory({request: db.execute}, services);
+        const state = await reopened('one', {op:'read'});
+        expect(find(state, final.id).confirmations).toBe(0);
+        expect(references(state, 17)).toEqual([]);
+        expect(references(state, 5)).toMatchObject([{revision:final.id + '/3'}]);
+    });
+
+test('A.2 a restored repair parent without dependency metadata is historical only', async () => {
+    const parent = await check(0, {task:'original'});
+    await apply(parent, 0);
+    const invoke = createCodingMemory({request: db.execute}, services);
+    memory = command => invoke('one', command, {trace:{version:1, origin:randomUUID(), complete:true,
+        edges:command.task === 'dependent' ? [{id:parent.id, revision:3, kind:'repair', stages:['included']}] : []}});
+    const child = await check(0, {before:workspace(5), task:'dependent'});
+    await apply(child, 0);
+    await apply(await check(0, {before:workspace(3), task:'control'}), 0);
+    expect(references(await read(), 5)).toHaveLength(1);
+    const {rows, token} = db.execute('read', {scope:'one'});
+    const restored = JSON.parse(Buffer.from(rows.find(row=>row.id===parent.id).payload));
+    for (const item of restored.history) delete item.outcome.dependencies;
+    expect(db.execute('revise', {scope:'one', token, id:parent.id, preserve:true,
+        payload:encryptDiagnostic(restored)})).toBe('ok');
+    db.close();
+    db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+    const state = await createCodingMemory({request:db.execute}, services)('one', {op:'read'});
+    expect(find(state, parent.id).history).toHaveLength(3);
+    expect(find(state, child.id).history.at(-1).outcome.claim).toBe('local source pass');
+    expect(references(state, 3)).toHaveLength(1);
+    expect(references(state, 5)).toEqual([]);
+});
+
+test('A.2 duplicate acceptance after a receipt gap preserves both direct eligibility and missing provenance', async () => {
+    const invoke = createCodingMemory({request: db.execute}, services);
+    memory = command => invoke('one', command);
+    await apply(await check(5), 5);
+    const trace = {version:1, complete:true, origin:randomUUID(), edges:[]};
+    memory = command => invoke('one', command, {trace});
+    const first = await accept(0, {before: workspace(5)});
+    const replay = await accept(0, {before: workspace(5)});
+    expect(replay).toMatchObject({id:first.id, revision:first.revision});
+    const checked = await check(0, {before: workspace(5)});
+    await apply(checked, 0);
+    db.close();
+    db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+    const state = await createCodingMemory({request:db.execute}, services)('one', {op:'read'});
+    expect(latest(find(state, first.id)).lineage.complete).toBe(false);
+    expect(find(state, first.id).confirmations).toBe(0);
+    expect(references(state, 5)).toHaveLength(1);
+});
+
+describe('A.3 duplicate acceptance across SQLite restart', () => {
+    const receive = trace => {
+        const invoke = createCodingMemory({request: db.execute}, services);
+        memory = command => invoke('one', command, command.op === 'accepted' ? {trace} : undefined);
+    };
+    const restart = trace => {
+        db.close();
+        db = openCodingMemoryDatabase(path.join(directory, 'memory.sqlite'));
+        receive(trace);
+    };
+    // Submit the original pending check without accepting again to refresh its revision.
+    const pendingCheck = ({id, revision}) => memory({op: 'checked', capture, id, revision,
+        checks: {publishing: 'passed', build: 'passed'}, rejected: false});
+
+    describe.each([
+        ['plain', []],
+        ['failure', [{kind: 'failure', derived: 'a'.repeat(64), stages: ['retrieved', 'cited']}]],
+        ['strategy', [{kind: 'strategy', strategy: {id: randomUUID(), revision: 3}, stages: ['retrieved', 'included']}]],
+        ['guidance', [{kind: 'guidance', derived: 'b'.repeat(64), stages: ['retrieved', 'included']}]],
+    ])('%s', (_, links) => {
+        test.each(['identical receipt', 'repeated missing receipt'])('%s preserves the pending check', async mode => {
+            const edges = links.map(link => ({id: randomUUID(), revision: 2, ...link}));
+            const trace = {version: 1, origin: randomUUID(), complete: true, edges};
+            receive(trace);
+            const first = await accept(0);
+            expect(first).toMatchObject({revision: 1, changed: true});
+            const missing = mode === 'repeated missing receipt';
+            let pending = first;
+            if (missing) {
+                const {token} = await read();
+                receive();
+                pending = await accept(0);
+                expect(pending).toEqual({id: first.id, revision: 2, changed: true});
+                expect((await read()).token).not.toBe(token);
+                expect(await pendingCheck(first)).toEqual({});
+            }
+            const before = await read();
+            expect(latest(find(before, first.id)).lineage).toEqual(missing ?
+                {...trace, complete: false, edgesComplete: true} : trace);
+            restart(missing ? undefined : trace);
+            const replay = await accept(0);
+            const after = await read();
+            const checked = await pendingCheck(pending);
+            expect(latest(find(after, first.id))).toEqual(latest(find(before, first.id)));
+            expect({replay, token: after.token, checked}).toEqual({
+                replay: {id: pending.id, revision: pending.revision}, token: before.token,
+                checked: {id: pending.id, revision: pending.revision + 1, changed: true},
+            });
+            expect(after.entries).toEqual(before.entries);
+            expect(after.capacity.records).toEqual(before.capacity.records);
+        });
+    });
+
+    test.each(['alias', 'inherited edge'])('a new %s invalidates only the stale check', async change => {
+        const trace = {version: 1, origin: randomUUID(), complete: true, edges: []};
+        receive(trace);
+        const first = await accept(0);
+        const {token} = await read();
+        const next = change === 'alias' ? {...trace, origin: randomUUID()} :
+            {...trace, edges: [{kind: 'repair', id: randomUUID(), revision: 4, stages: ['retrieved', 'included']}]};
+        restart(next);
+        const updated = await accept(0);
+        expect(updated).toEqual({id: first.id, revision: first.revision + 1, changed: true});
+        const state = await read();
+        expect(state.token).not.toBe(token);
+        expect(latest(find(state, first.id)).lineage).toEqual(change === 'alias' ?
+            {...trace, aliases: [next.origin]} : next);
+        expect(await pendingCheck(first)).toEqual({});
+        expect((await read()).token).toBe(state.token);
+        expect(await pendingCheck(updated)).toEqual({id: first.id, revision: updated.revision + 1, changed: true});
+    });
 });

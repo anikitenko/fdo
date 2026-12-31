@@ -12,34 +12,41 @@ const missing = {reason:'Learning evidence unavailable'};
 
 // A live view of retained outcomes. Checks and evidence remain revocable
 // in the host, even if this screen is never visited again.
-export function useIssueLearning(getFiles, version, repairPolicy) {
+export function useIssueLearning(getFiles, version, repairPolicy, onSourceInvalidated) {
     const agent = window.electron?.aiCodingAgent;
     const [view, setView] = useState();
     const [refresh, reload] = useState(0);
-    const revision = getFiles && fingerprintWorkspaceFiles(getFiles());
+    const revision = getFiles && JSON.stringify([fingerprintWorkspaceFiles(getFiles()),repairPolicy]);
     useEffect(() => {
+        setView(null);
         if (!getFiles || !agent?.pluginIssues || !agent?.memory) return;
         let active = true;
+        let retired = false;
+        const discard = () => {
+            retired = true;
+            if (active) setView(null);
+        };
         const invalidate = () => {
             if (!active) return;
-            setView(null);
+            discard();
             reload(n => n + 1);
         };
         const subscriptions = [agent.onPluginIssuesChanged, agent.onPluginIssueEvidenceChanged,
             agent.onMemoryChanged].map(subscribe => subscribe?.(invalidate));
+        subscriptions.push(agent.onMemoryInspectionInvalidated?.(discard), onSourceInvalidated?.(discard));
         void (async () => {
             const state = await agent.memory({op:'captureState'});
-            if (!active) return;
+            if (!active || retired) return;
             const report = state?.capture ? await agent.memory({op:'issueLearning', repairPolicy, files:
                 getFiles().map(({path, content}) => ({path,content}))}) :
                 state?.error ? missing : {reason:'Repair learning is off'};
-            if (active) setView({version, revision, result:report?.error ? missing : report});
-        })().catch(() => {if (active) setView({version,revision,result:missing});});
+            if (active && !retired) setView({version, revision, result:report?.error ? missing : report});
+        })().catch(() => {if (active && !retired) setView({version,revision,result:missing});});
         return () => {
             active = false;
             subscriptions.forEach(unsubscribe => {if (typeof unsubscribe === 'function') unsubscribe();});
         };
-    }, [version, revision, refresh, agent, JSON.stringify(repairPolicy)]);
+    }, [version, revision, refresh, agent]);
     return view?.version === version && view?.revision === revision ? view?.result : null;
 }
 

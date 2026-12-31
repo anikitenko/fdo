@@ -9,7 +9,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "minimatch-patched": "npm:minimatch@11.0.10"
+    "minimatch-patched": "npm:minimatch@11.0.31"
   },
   "engines": {
     "node": ">=24.11.0"

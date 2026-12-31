@@ -2,7 +2,8 @@ import {readKind, verifiedRead} from './readContracts';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {workspaceRevision} from '../ai/gateway/coreTasks';
-import {dependencyIndex, revisionLinks} from './memoryDependencies';
+import {evidenceGraph} from './evidenceLineage';
+import {revisionLinks, dependencyIndex} from './memoryDependencies';
 import {registryPolicyRevision} from './repairOutcomes';
 
 // The version fixes the meaning of each technique and its checklist. Only
@@ -53,8 +54,8 @@ export function strategyProblem(entry, entries, files, assistantId, services) {
     if (!record || record.caseId !== entry.id || record.caseRevision !== revision ||
         status !== 'curated' || !techniques(outcome).includes(record.technique))
         return 'The supporting case changed or no longer supports this strategy.';
-    if (revisionLinks(entries).get(entry.id)?.some(link => link.relation === 'contradicts'))
-        return 'Another case contradicts this repair.';
+    if (!evidenceGraph(entries, {derived: revisionLinks(entries)}).available(entry))
+        return 'Supporting evidence is unavailable or contradicted.';
     if (!outcome.dependencies?.complete || workspaceRevision(files) !== outcome.candidate)
         return 'The applied workspace changed or its dependencies are unverified.';
     try {
@@ -65,10 +66,10 @@ export function strategyProblem(entry, entries, files, assistantId, services) {
         const skills = assistantId ? services.skills(assistantId) : [];
         if (!skills) return 'Assigned skills are unavailable.';
         const index = dependencyIndex({files, targets: [], skills, capabilities});
-        if (outcome.readRepair && !index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed.';
+        if (!index.sameSkills(outcome.dependencies.skills)) return 'Assigned skills changed.';
         // The full candidate digest above covers applied files. The stored
         // source refs describe their pre-repair bytes (as in guidance review).
-        const reason = index.check({...outcome.dependencies, sources: []});
+        const reason = index.checkSdk(outcome.dependencies);
         if (reason) return reason;
         if (registryPass(outcome) && !services.publish(files).valid) return 'The registry check no longer passes.';
     } catch {

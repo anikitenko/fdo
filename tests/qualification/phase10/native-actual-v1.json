@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "scenariosSecondsRounded": {
+    "tests/e2e/ai-coding-memory.spec.js:18:1 › Memory & Knowledge and revalidation never request inference, experiments or external handoff": 4.0,
+    "tests/e2e/ai-coding-memory.spec.js:80:1 › local notes stay in the editor, survive reload and can be restored and forgotten": 5.4,
+    "tests/e2e/ai-coding-memory.spec.js:178:1 › review a decision, preview curated exports and inspect imports without writing automatically": 3.3,
+    "tests/e2e/feedback-publication.spec.js:279:1 › one approved issue POST survives a lost 201, competing CLI, regroup and desktop restart": 18.7,
+    "tests/e2e/feedback-publication.spec.js:393:1 › release check links the measured baseline and retires only on the fixed build after review": 16.8,
+    "tests/e2e/feedback-publication.spec.js:394:1 › native memory layouts · revalidation and retirement in editor and companion": 18.9,
+    "tests/e2e/feedback-publication.spec.js:395:1 › release completion belongs only to the fresh editor or companion result": 15.9,
+    "tests/e2e/feedback-publication.spec.js:586:5 › learning withdrawal retires an approved preview in the owning editor": 14.0,
+    "tests/e2e/feedback-publication.spec.js:586:5 › learning withdrawal retires an approved preview in the owning companion": 10.2,
+    "tests/e2e/feedback-publication.spec.js:654:1 › native memory layouts · evidence, approval and pending reconciliation in editor and companion": 20.4,
+    "tests/e2e/improvement-discovery.spec.js:21:36 › manual local discovery review in the companion and editor never sends or publishes": 6.8,
+    "tests/e2e/improvement-discovery.spec.js:21:36 › a blocked feedback commit offers a separate local save without a second file": 10.4,
+    "tests/e2e/memory-inspection.spec.js:5:1 › native workspace inspection discards peer edits and isolates a same-name draft": 6.4
+  },
+  "inspectionCommands": {
+    "read": 5,
+    "memoryEvolution": 9,
+    "improvementPublication/inspect": 2,
+    "improvementPublication/prepare": 2,
+    "improvementPublication/cancel": 2,
+    "captureState": 1,
+    "issueLearning": 1
+  },
+  "layout": [
+    {
+      "name": "editor-revalidation-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-revalidation-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "companion-revalidation-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-revalidation-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "editor-retired-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-retired-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "companion-retired-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-retired-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "editor-overview-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-overview-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "editor-overview-high-contrast-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": true,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-inspector-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-inspector-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "editor-opportunity-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "editor-opportunity-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 14.119517093012124
+    },
+    {
+      "name": "editor-publication-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.091383000548477
+    },
+    {
+      "name": "editor-publication-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.852281133286295
+    },
+    {
+      "name": "companion-overview-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-overview-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "companion-overview-high-contrast-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": true,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-inspector-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-inspector-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.250622981882492
+    },
+    {
+      "name": "companion-opportunity-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 16.06609603625119
+    },
+    {
+      "name": "companion-opportunity-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 14.119517093012124
+    },
+    {
+      "name": "companion-publication-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.091383000548477
+    },
+    {
+      "name": "companion-publication-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 15.852281133286295
+    },
+    {
+      "name": "editor-pending-light-100",
+      "width": 1008,
+      "viewport": 1300,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 5.488531750175718
+    },
+    {
+      "name": "editor-pending-dark-200",
+      "width": 396,
+      "viewport": 530,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 8.455483859450458
+    },
+    {
+      "name": "companion-pending-light-100",
+      "width": 1010,
+      "viewport": 1010,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 5.488531750175718
+    },
+    {
+      "name": "companion-pending-dark-200",
+      "width": 360,
+      "viewport": 360,
+      "clipped": [],
+      "overflow": 0,
+      "reduced": true,
+      "forced": false,
+      "moving": 0,
+      "sample": 8.455483859450458
+    }
+  ],
+  "initialNativeReloads": {
+    "version": 1,
+    "samples": [
+      {
+        "slots": 3,
+        "surface": "editor",
+        "times": [
+          127.19999998807907,
+          120.10000002384186,
+          127.19999998807907,
+          129.69999998807907,
+          124.20000004768372,
+          120.80000001192093,
+          122.59999996423721,
+          124.80000001192093,
+          168.0999999642372,
+          135.80000001192093,
+          134.5
+        ]
+      },
+      {
+        "slots": 3,
+        "surface": "companion",
+        "times": [
+          134.70000004768372,
+          127.5,
+          124.59999996423721,
+          116,
+          156.19999998807907,
+          141.19999998807907,
+          130.30000001192093,
+          177.9000000357628,
+          123.89999997615814,
+          133.80000001192093,
+          128.20000004768372
+        ]
+      },
+      {
+        "slots": 32,
+        "surface": "editor",
+        "times": [
+          142.10000002384186,
+          168.5999999642372,
+          132.5999999642372,
+          199.0999999642372,
+          176.19999998807907,
+          182.19999998807907,
+          183.89999997615814,
+          184.30000001192093,
+          164.39999997615814,
+          188.19999998807907,
+          226
+        ]
+      },
+      {
+        "slots": 32,
+        "surface": "companion",
+        "times": [
+          164.89999997615814,
+          142.79999995231628,
+          129.39999997615814,
+          151.80000001192093,
+          155,
+          130.30000001192093,
+          122.59999996423721,
+          147.30000001192093,
+          130.9000000357628,
+          130.19999998807907,
+          124.5
+        ]
+      }
+    ],
+    "launch": 1623.719667,
+    "setup": 7797.453082999999,
+    "worker": {
+      "read": 156,
+      "captureState": 150
+    },
+    "inspections": 57
+  },
+  "nativeReloads": {
+    "version": 1,
+    "samples": [
+      {
+        "slots": 3,
+        "surface": "editor",
+        "times": [
+          150.19999998807907,
+          144,
+          147.60000002384186,
+          124.89999997615814,
+          125.89999997615814,
+          123.79999995231628,
+          129.9000000357628,
+          131.5,
+          135,
+          132.0999999642372,
+          143.30000001192093
+        ]
+      },
+      {
+        "slots": 3,
+        "surface": "companion",
+        "times": [
+          156.19999998807907,
+          140.19999998807907,
+          117.40000003576279,
+          119.39999997615814,
+          122.39999997615814,
+          144.5999999642372,
+          154.80000001192093,
+          133.80000001192093,
+          131.69999998807907,
+          131.80000001192093,
+          122.90000003576279
+        ]
+      },
+      {
+        "slots": 32,
+        "surface": "editor",
+        "times": [
+          143.30000001192093,
+          149.80000001192093,
+          154.80000001192093,
+          135.4000000357628,
+          143.30000001192093,
+          143.5,
+          139.9000000357628,
+          152.0999999642372,
+          158.80000001192093,
+          150.60000002384186,
+          140.80000001192093
+        ]
+      },
+      {
+        "slots": 32,
+        "surface": "companion",
+        "times": [
+          136,
+          166.69999998807907,
+          149.19999998807907,
+          168.69999998807907,
+          166.19999998807907,
+          153.10000002384186,
+          165.80000001192093,
+          142.4000000357628,
+          121.69999998807907,
+          113.5,
+          119.5
+        ]
+      }
+    ],
+    "launch": 1305.6821249999994,
+    "setup": 5908.844541999999,
+    "worker": {
+      "read": 156,
+      "captureState": 150
+    },
+    "inspections": 57
+  },
+  "nativeRelease": [
+    {
+      "action": "link",
+      "changed": true,
+      "ms": 983.3845419999998
+    },
+    {
+      "action": "check",
+      "changed": true,
+      "ms": 1063.4765420000003
+    }
+  ]
+}

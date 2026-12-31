@@ -154,6 +154,86 @@ test('legacy records load without inferring a new review, incomplete results wit
     expect((await record(each, each, {tests: 'unavailable'})).strategy).toBeUndefined();
 });
 
+// Model the exact previous payload for these SDK-free fixtures. Keep the
+// production row, checks, task identity, deadlines and revision history.
+function retainV1(id) {
+    const {rows, token} = db.execute('read', {scope: 'one'});
+    const saved = JSON.parse(Buffer.from(rows.find(row => row.id === id).payload).toString());
+    for (const {outcome} of saved.history) {
+        expect(outcome.dependencies).toMatchObject({version: 2, sdkImports: [], sdkTypes: []});
+        outcome.dependencies.version = 1;
+        delete outcome.evolution;
+    }
+    expect(db.execute('revise', {scope: 'one', id, token, preserve: true,
+        payload: Buffer.from(JSON.stringify(saved))})).toBe('ok');
+}
+
+const passed = {publishing: 'passed', types: 'passed', tests: 'passed'};
+const timerAdvice = (state, onMiss) => retrieveStrategies({state, files: failing(loop), targets: ['/internal.ts'],
+    intent: 'Fix the rejected plugin export', host: services.host(), sdk, publish: services.publish, onMiss});
+
+async function otherTimer(kind, extra = [], edges = []) {
+    const accepted = await memory('one', {op: 'accepted', capture, task: 'case-' + kind, step: 'repair',
+        scoped: true, protectedTests: true, before: [...failing(each), ...extra], changes: [files(each).at(-1)]},
+        {trace: {version: 1, origin: randomUUID(), complete: true, edges}});
+    const rejected = kind === 'rejected';
+    const {id, revision} = await memory('one', {op: 'checked', capture, id: accepted.id, revision: accepted.revision,
+        checks: rejected ? {...passed, tests: 'failed'} : passed, rejected});
+    if (!rejected) {
+        await memory('one', {op: 'applied', capture, id, revision, files: [...files(each), ...extra]});
+        if (kind === 'reversed') await memory('one', {op: 'regression', capture, id, reason: 'tests', files: files(each)});
+        if (kind === 'wrong') await send({op: 'feedback', id, feedback: 'wrong', correction: ''});
+    }
+    return id;
+}
+
+test.each(['rejected', 'reversed', 'wrong'])('a retained v1 %s timer case still vetoes a v2 success after restart', async kind => {
+    const positive = await record(loop, loop, passed);
+    expect(timerAdvice(await read())).toHaveLength(1);
+    const negative = await otherTimer(kind);
+    expect(timerAdvice(await read())).toEqual([]);
+    retainV1(negative);
+    db.close();
+    open();
+    const state = await read();
+    expect(state.entries.map(e => e.history.at(-1).outcome.dependencies.version).sort()).toEqual([1, 2]);
+    const onMiss = jest.fn();
+    expect(timerAdvice(state, onMiss)).toEqual([]);
+    expect(onMiss).toHaveBeenCalledWith('conflicting evidence');
+    const remaining = await send({op: 'forget', id: negative});
+    expect(timerAdvice(remaining)[0].revision).toBe(positive.id + '/3');
+});
+
+test('unrelated test evidence cannot veto, and a retained v1 success cannot become advice', async () => {
+    const positive = await record(loop, loop, passed);
+    const negative = await otherTimer('rejected', [{path: '/cleanup.test.ts', content: 'export {}'}]);
+    retainV1(negative);
+    db.close();
+    open();
+    expect(timerAdvice(await read())[0].revision).toBe(positive.id + '/3');
+    await send({op: 'forget', id: negative});
+    retainV1(positive.id);
+    db.close();
+    open();
+    const state = await read();
+    expect(state.entries[0].history.at(-1).outcome.claim).toBe('local source pass');
+    expect(timerAdvice(state)).toEqual([]);
+});
+
+test.each([1, 2])('a v%d rejection derived from a forgotten parent cannot veto an independent success', async version => {
+    const positive = await record(loop, loop, passed);
+    const parent = await otherTimer('parent', [{path: '/cleanup.test.ts', content: 'export {}'}]);
+    const negative = await otherTimer('rejected', [], [{id: parent, revision: 3, kind: 'repair', stages: ['included']}]);
+    if (version === 1) retainV1(negative);
+    expect(timerAdvice(await read())).toEqual([]);
+    await send({op: 'forget', id: parent});
+    db.close();
+    open();
+    const state = await read();
+    expect(state.entries.map(e => e.id).sort()).toEqual([positive.id, negative].sort());
+    expect(timerAdvice(state)).toMatchObject([{revision: positive.id + '/3'}]);
+});
+
 test('a new case revision withdraws the review and invalidates late approvals', async () => {
     const original = await record();
     const approved = (await review(original)).entries[0];
@@ -219,4 +299,48 @@ test('a tested substitution can transfer to another target with an unshadowed ti
     const shadowed = failing(each);
     shadowed.at(-1).content = 'const clearTimeout = () => {};\n' + shadowed.at(-1).content;
     expect(await lookup(shadowed)).toBeUndefined();
+});
+
+test('a missing parent invalidates review even when the applied snapshot still matches', async () => {
+    const entry = await record(
+        loop,
+        loop,
+        {publishing: 'passed'},
+        {
+            version: 1,
+            origin: randomUUID(),
+            complete: true,
+            edges: [{kind: 'repair', id: randomUUID(), revision: 1, stages: ['included']}],
+        },
+    );
+    expect(await review(entry)).toHaveProperty('error');
+});
+
+test('a retained v1 chain can sustain an exact veto without supplying positive advice', async () => {
+    const positive = await record(loop, loop, passed);
+    const parent = await otherTimer('parent');
+    const negative = await otherTimer('rejected', [], [{id: parent, revision: 3, kind: 'repair', stages: ['included']}]);
+    retainV1(parent);
+    retainV1(negative);
+    db.close();
+    open();
+    expect(timerAdvice(await read())).toEqual([]);
+    expect(timerAdvice(await send({op: 'forget', id: parent}))).toMatchObject([{revision: positive.id + '/3'}]);
+});
+
+test.each([1,2])('A.2 a v%d structural contradiction needs a current counterexample after restart', async version=>{
+    const independent = await record(loop, loop, passed);
+    const parent = await otherTimer('parent', [{path:'/cleanup.test.ts',content:'export {}'}]);
+    const same = await otherTimer('positive');
+    const negative = await otherTimer('reversed', [], [{id:parent, revision:3, kind:'repair', stages:['included']}]);
+    if (version === 1) retainV1(negative);
+    expect(timerAdvice(await read())).toEqual([]);
+    await send({op:'forget',id:parent});
+    db.close();
+    open();
+    const state = await read();
+    expect(state.entries.find(e=>e.id===same).links).toContainEqual({relation:'contradicts', id:negative, revision:4});
+    const current = timerAdvice(state);
+    expect(current).toHaveLength(1);
+    expect([same + '/3', independent.id + '/3']).toContain(current[0].revision);
 });

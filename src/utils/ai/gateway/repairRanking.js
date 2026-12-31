@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {distinctMeasurements} from '../../persistence/evidenceIdentity';
 
 // Versioned, provider-neutral comparison. Inputs are current host observations
 // of checked steps in verified repairs, never provider suggestions or ratings.
@@ -93,6 +94,17 @@ function summarize(method,rows,priced) {
         refs:[...new Set(families.map(group=>group[0].ref))].slice(0,3)};
 }
 
+// Expiry ends voting, not identity. Connect all structurally trustworthy
+// rows before taking the most recent measurement per component. Since
+// future timestamps are excluded, an expired winner has no fresher peer.
+export function rankingMeasurements(sources, now) {
+    const trusted = sources.filter(source => Number.isFinite(source.at) && source.at >= 0 && source.at <= now &&
+        typeof source.task === 'string' && source.task && typeof source.lineage === 'string' && source.lineage &&
+        strategyRecord.safeParse(source.record).success);
+    trusted.sort((a,b) => b.at-a.at || a.lineage.localeCompare(b.lineage) || a.task.localeCompare(b.task));
+    return distinctMeasurements(trusted).filter(source => now-source.at < 7*day);
+}
+
 // Callers supply only alternatives already admitted by the deterministic
 // policy. Evidence cannot add a method, dispatch a call or set a budget.
 export function rankStrategies({baseline,alternatives,history,forecast,now,sources=[],reason,excluded}) {
@@ -112,14 +124,9 @@ export function rankStrategies({baseline,alternatives,history,forecast,now,sourc
     if (!alternatives.length || !current.behavior || current.localEdit) return decide('incompatible');
     if (attribution==='unstable') return decide('unstable');
     const buckets=new Map(methods.map(m=>[m.action,new Map()]));
-    const origins=new Set();
     // A refreshed grant must not refresh the underlying measurement.
-    const ordered=[...sources].sort((a,b)=>b.at-a.at || (a.lineage<b.lineage ? -1 : a.lineage>b.lineage ? 1 : 0));
-    for (const source of ordered) {
+    for (const source of rankingMeasurements(sources, now)) {
         const age=now-source.at;
-        if (!Number.isFinite(age) || age<0 || age>=7*day || origins.has(source.lineage) ||
-            source.record?.version!==1 || !strategyRecord.safeParse(source.record).success) continue;
-        origins.add(source.lineage);
         for (const step of source.record.steps) {
             const bucket=buckets.get(step.action);
             if (!bucket || bucket.has(source.task) || step.band!==situation(current)) continue;

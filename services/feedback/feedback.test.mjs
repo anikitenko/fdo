@@ -65,12 +65,18 @@ test('grouping preserves distinct evidence, version boundaries and replay semant
     assert.equal(sum.groups.find((g) => g.occurrences === 2).projects, 2);
     assert.notEqual(fingerprint(make({ evidence: undefined })), fingerprint(make({ evidence: undefined })));
 });
+// Represent the existing maintainer workflow, including its durable review event.
+function reviewed(db, id, status='accepted') {
+    db.prepare("INSERT INTO reviews VALUES(?,1,?,'fixture-test','2026-01-01')").run(id,status);
+    db.prepare("UPDATE reports SET status=?,review='fixture-test',revision=1 WHERE id=?").run(status,id);
+}
+
 test('approval binds destination and content, confirmed replay makes one request', async (t) => {
     const { store } = setup(t);
     const report = make();
     store((db) => save(db, report));
     assert.throws(() => store((db) => issuePreview(db, report.id, 'owner/repo')));
-    store((db) => db.prepare("UPDATE reports SET status='confirmed',review='fixture-test'").run());
+    store((db) => reviewed(db,report.id,'confirmed'));
     const preview = store((db) => issuePreview(db, report.id, 'owner/repo'));
     await assert.rejects(submitIssue(store, report.id, 'other/repo', preview.approval, 'test', assert.fail));
     assert.deepEqual(store(db => issuePreview(db, report.id, 'anikitenko/fdo')).payload, {...preview.payload, labels:['dev-feedback', 'bug']});
@@ -79,7 +85,11 @@ test('approval binds destination and content, confirmed replay makes one request
     const request = async (url, opts) => {
         calls++;
         assert.deepEqual(JSON.parse(opts.body), preview.payload);
-        return { status: 201, json: async () => ({ number: 8 }) };
+        return { status: 201, json: async () => ({
+            ...preview.payload, labels: preview.payload.labels.map(name => ({ name })), number: 8,
+            repository_url: 'https://api.github.com/repos/owner/repo',
+            html_url: 'https://github.com/owner/repo/issues/8',
+        }) };
     };
     const submit = () => submitIssue(store, report.id, 'owner/repo', preview.approval, 'test', request);
     assert.equal((await submit()).created, true);
@@ -88,7 +98,7 @@ test('approval binds destination and content, confirmed replay makes one request
     const sec = make({ category: 'security' });
     store((db) => {
         save(db, sec);
-        db.prepare("UPDATE reports SET status='accepted'").run();
+        reviewed(db,sec.id);
     });
     assert.throws(() => store((db) => issuePreview(db, sec.id, 'owner/repo')), /private/);
 });
@@ -97,7 +107,7 @@ test('ambiguous GitHub failures retain reservation', async (t) => {
         r = make();
     store((db) => {
         save(db, r);
-        db.prepare("UPDATE reports SET status='accepted'").run();
+        reviewed(db,r.id);
     });
     const { approval } = store((db) => issuePreview(db, r.id, 'owner/repo'));
     await assert.rejects(
@@ -184,7 +194,7 @@ test('publication errors, labels, changes after approval and issue lookup', asyn
         r = make();
     store((db) => {
         save(db, r);
-        db.prepare("UPDATE reports SET status='accepted'").run();
+        reviewed(db,r.id);
     });
     const preview = store((db) => issuePreview(db, r.id, 'owner/repo'));
     assert.deepEqual(preview.payload.labels, ['bug']);
@@ -201,8 +211,8 @@ test('publication errors, labels, changes after approval and issue lookup', asyn
     );
     const result = await lookupIssues(store, r.id, 'owner/repo', 'test', async (url) => {
         assert.equal(new URL(url).hostname, 'api.github.com');
-        return { ok: true, json: async () => ({ items: [{ number: 5 }] }) };
-    });
+        return { ok: true, status: 200, json: async () => ({ items: [{ number: 5 }] }) };
+    }, store(db => issuePreview(db,r.id,'owner/repo','lookup')));
     assert.deepEqual(result.candidates, ['https://github.com/owner/repo/issues/5']);
 });
 
@@ -287,7 +297,7 @@ test('an uncertain submission can be reconciled from a matching remote issue', a
         r = make();
     store((db) => {
         save(db, r);
-        db.prepare("UPDATE reports SET status='accepted'").run();
+        reviewed(db,r.id);
     });
     const preview = store((db) => issuePreview(db, r.id, 'owner/repo'));
     await assert.rejects(
@@ -295,16 +305,21 @@ test('an uncertain submission can be reconciled from a matching remote issue', a
             throw Error('timeout');
         }),
     );
+    const read = store(db => issuePreview(db,r.id,'owner/repo','reconcile','7'));
     await assert.rejects(
         reconcileIssue(store, r.id, 'owner/repo', '7', 'test', async () => ({
-            ok: true,
+            ok: true, status: 200,
             json: async () => ({ number: 7, body: 'other' }),
-        })),
+        }), read),
     );
     const reconciled = await reconcileIssue(store, r.id, 'owner/repo', '7', 'test', async () => ({
-        ok: true,
-        json: async () => ({ number: 7, body: preview.payload.body }),
-    }));
+        ok: true, status: 200,
+        json: async () => ({
+            ...preview.payload, labels: preview.payload.labels.map(name => ({ name })), number: 7,
+            repository_url: 'https://api.github.com/repos/owner/repo',
+            html_url: 'https://github.com/owner/repo/issues/7',
+        }),
+    }), read);
     assert.equal(reconciled.url, 'https://github.com/owner/repo/issues/7');
     assert.equal(store((db) => details(db, r.id)).issues[0].url, reconciled.url);
 });

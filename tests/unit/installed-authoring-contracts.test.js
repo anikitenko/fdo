@@ -15,7 +15,7 @@ const installedAuthoringApi = JSON.parse(fs.readFileSync(path.join(installedSdkP
 const installedAuthoringApiSchema = fs.readFileSync(path.join(installedSdkPath, 'dist/authoring-api.schema.json'), 'utf8');
 
 function createAuthoringApiPackage({api = installedAuthoringApi, schema = installedAuthoringApiSchema,
-    packageVersion = '1.16.1', manifestTarget = './dist/authoring-api.json', schemaTarget = './dist/authoring-api.schema.json',
+    packageVersion = installedAuthoringApi.package.version, manifestTarget = './dist/authoring-api.json', schemaTarget = './dist/authoring-api.schema.json',
     exports = {'./authoring-api.json': manifestTarget, './authoring-api.schema.json': schemaTarget}} = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fdo-authoring-api-'));
     fs.mkdirSync(path.join(root, 'dist'));
@@ -97,7 +97,7 @@ test('network and credential requests retrieve real backend APIs and current hos
 test('reads and schema-validates the installed SDK public contracts and indexes them for coding evidence', () => {
     const result = readInstalledAuthoringContracts(path.resolve('node_modules/@anikitenko/fdo-sdk'));
     expect(result.authoringApi).toMatchObject({status: 'supported', data: {
-        schemaVersion: '1.0.0', package: {name: '@anikitenko/fdo-sdk', version: '1.16.1'},
+        schemaVersion: '1.0.0', package: {name: '@anikitenko/fdo-sdk', version: '1.17.0'},
     }});
     expect(result.files.some(item => /authoring-api(?:\.schema)?\.json$/.test(item.path))).toBe(false);
     expect(result.contracts.dom).toMatchObject({status: 'supported', version: '1.0.0'});

@@ -1,0 +1,13 @@
+{
+  "source": "f2e6a9399593b974118ac5c2bdbfa75bdb76681d",
+  "test": "tests/unit/coding-memory.test.js",
+  "name": "only the bound main frame can access memory and same-name editors keep different records",
+  "assertion": "expect(jest.fn()).not.toHaveBeenCalled()\n\n    Expected number of calls: 0\n    Received number of calls: 2\n\n    1: \"ai-coding-agent:memory-changed\", \"inspection\"\n    2: \"ai-coding-agent:memory-changed\", \"inspection\"",
+  "expectedOwnerNotifications": 0,
+  "actualOwnerNotifications": 2,
+  "expectedPeerChange": true,
+  "exit": 1,
+  "passed": 641,
+  "failed": 1,
+  "skipped": 0
+}

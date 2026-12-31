@@ -178,6 +178,25 @@ function invalidateLessonSource() {
     void window.electron?.aiCodingAgent?.memory?.({op:'lessonSourceChanged'})?.catch?.(()=>{});
 }
 
+// A source notification can arrive without a React render. The companion
+// belongs to this editor, so it receives local edits here and peer edits by IPC.
+function observeLessonSource(workspace, notify) {
+    const keys=policyKeys(workspace);
+    const changed=event=>{
+        if (event?.type==='storage' && event.key && !keys.includes(event.key)) return;
+        notify();
+    };
+    const stops=['fileContentChanged','fileCreated','fileRemoved','workspacePathsChanged']
+        .map(event=>virtualFS.notifications?.subscribe?.(event,changed));
+    window.addEventListener('fdo:assistant-policy-changed',changed);
+    window.addEventListener('storage',changed);
+    return ()=>{
+        stops.forEach(stop=>{if(typeof stop==='function') stop();});
+        window.removeEventListener('fdo:assistant-policy-changed',changed);
+        window.removeEventListener('storage',changed);
+    };
+}
+
 function authoringContractForEditor() {
     const entry = virtualFS.files?.['/package.json'];
     const model = entry?.model;
@@ -688,22 +707,7 @@ export default function AiCodingAgentPanel({ taskId = initialTask, taskActive = 
     const workspace = virtualFS.sandboxName;
     // An outgoing lesson needs a live, unchanged source. Invalidate even
     // while the developer is outside Memory & Knowledge.
-    useEffect(()=>{
-        const keys=policyKeys(workspace);
-        const changed=event=>{
-            if (event?.type==='storage' && event.key && !keys.includes(event.key)) return;
-            invalidateLessonSource();
-        };
-        const stops=['fileContentChanged','fileCreated','fileRemoved','workspacePathsChanged']
-            .map(event=>virtualFS.notifications?.subscribe?.(event,changed));
-        window.addEventListener('fdo:assistant-policy-changed',changed);
-        window.addEventListener('storage',changed);
-        return ()=>{
-            stops.forEach(stop=>{if(typeof stop==='function') stop();});
-            window.removeEventListener('fdo:assistant-policy-changed',changed);
-            window.removeEventListener('storage',changed);
-        };
-    },[workspace]);
+    useEffect(()=>observeLessonSource(workspace, invalidateLessonSource),[workspace]);
     const primary = selectedAssistant && destination(selectedAssistant);
     const currentRouting = routing?.primary === primary && routing?.workspace === workspace &&
         routing?.chain.every(id => assistants.some(item => destination(item) === id)) ? routing : null;
@@ -7019,6 +7023,11 @@ ${problemsContext}`);
     }
 
     const guidanceEditor = {
+        onSourceInvalidated(callback) {
+            const stop = observeLessonSource(workspace, callback);
+            const snapshot = virtualFS.notifications?.subscribe?.('snapshotSwitched', callback);
+            return () => {stop(); snapshot?.();};
+        },
         recoveryReports:repairController?.recoveryReports,
         repairPolicy:[effectiveRepairSettings(workspace,[]).value],
         assistantId: selectedAssistant?.id,

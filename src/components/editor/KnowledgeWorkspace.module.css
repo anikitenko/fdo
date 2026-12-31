@@ -1,4 +1,5 @@
 .workspace {
+    composes: tokens from "../common/FdoTokens.module.css";
     --line: var(--coding-line);
     --ink: var(--coding-ink);
     --dim: var(--coding-muted);
@@ -267,4 +268,152 @@
 }
 @container knowledge (max-width: 440px) {
     .lesson [role="group"] button { width: 100%; justify-content: center; }
+}
+
+.opportunities {
+    composes: tokens from "../common/FdoTokens.module.css";
+}
+.opportunities input[type="number"] { width: 5em; }
+.opportunities :is(input[type="number"], input[type="text"]) {
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: var(--fdo-control);
+    background: var(--fdo-entry);
+    color: var(--fdo-ink);
+    border: 1px solid var(--fdo-line);
+    border-radius: var(--fdo-radius);
+    padding-inline: var(--fdo-space-2);
+}
+.opportunity :is(pre, code) { user-select: text; }
+.opportunity {
+    border-block-start: 1px solid var(--fdo-line);
+    padding-block: var(--fdo-space-3);
+}
+.opportunity pre {
+    background: var(--fdo-rail);
+    color: var(--fdo-ink);
+    font: var(--fdo-caption);
+    font-family: var(--fdo-mono);
+    padding: var(--fdo-space-3);
+    border-radius: var(--fdo-radius);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.opportunities :is(input, select, textarea):focus-visible {
+    outline: 2px solid var(--fdo-focus);
+    outline-offset: 2px;
+}
+
+/* Keep the reading column usable in a dock, including at increased zoom. */
+.workspace > header { padding: var(--fdo-space-3) var(--fdo-space-4); }
+.workspace :is(.row, .lesson, .lessonEvidence, .opportunity, .opportunities) > * {
+    min-width: 0;
+    max-width: 100%;
+}
+.workspace .row { gap: var(--fdo-space-2); }
+.workspace :is(button, label, select) { white-space: normal; overflow-wrap: anywhere; }
+.workspace :is(.lesson,.lessonEvidence) { grid-template-columns: minmax(0, 1fr); }
+.workspace .lesson {
+    margin-block: var(--fdo-space-3) 0;
+    padding: 0;
+    border: none;
+    gap: var(--fdo-space-3);
+    background: none;
+}
+.workspace .lessonEvidence {
+    gap: var(--fdo-space-2);
+    padding: var(--fdo-space-3);
+    background: var(--fdo-rail);
+    color: var(--fdo-body);
+}
+.workspace .lessonEvidence > strong { color: var(--fdo-ink); }
+.workspace .lesson :is(input, textarea) { box-sizing: border-box; }
+.workspace .lesson .recoveryMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.workspace .lesson .recoveryMetrics > * { background: var(--wash); }
+.workspace .opportunities { margin-block: 0 var(--fdo-space-3); }
+.workspace .opportunity > .row + small { display: block; margin-top: var(--fdo-space-1); }
+.workspace .opportunity > p { margin: var(--fdo-space-2) 0; }
+.workspace .opportunity > .lessonEvidence { margin-block: var(--fdo-space-3); }
+.workspace .opportunity pre { margin-block: 0; max-height: 42vh; overflow: auto; }
+.workspace .opportunity pre, .workspace .opportunity code {
+    box-sizing: border-box;
+    color: var(--fdo-body);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.workspace .opportunity ul { margin: 0; padding-inline-start: var(--fdo-space-4); }
+.workspace .opportunity li + li { margin-top: var(--fdo-space-2); }
+.layout nav button { text-align: left; }
+.overview { display: grid; gap: var(--fdo-space-3); }
+.paths {
+    border-radius: var(--fdo-radius-panel);
+    border: 1px solid var(--fdo-line);
+    background: var(--fdo-bg);
+}
+.pathRow {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto;
+    align-items: center;
+    gap: var(--fdo-space-2) var(--fdo-space-3);
+    padding: var(--fdo-space-4);
+    color: var(--fdo-ink);
+}
+.pathRow + .pathRow { border-top: 1px solid var(--fdo-line); }
+.pathRow > :global(.bp6-icon) {
+    align-self: start;
+    background: var(--wash);
+    color: var(--fdo-violet);
+    padding: var(--fdo-space-2);
+    border-radius: var(--fdo-radius);
+}
+.pathRow h3 { margin: 0 0 var(--fdo-space-1); font: var(--fdo-heading); }
+.pathRow strong { color: var(--fdo-body); font-variant-numeric: tabular-nums; }
+.pathRow small { color: var(--fdo-muted); display: block; }
+.localNote {
+    display: flex;
+    gap: var(--fdo-space-2);
+    border-radius: var(--fdo-radius);
+    padding: var(--fdo-space-3);
+    background: var(--fdo-rail);
+    color: var(--fdo-body);
+    font: var(--fdo-caption);
+}
+.localNote > :global(.bp6-icon) { color: var(--fdo-accent); margin-top: 2px; }
+.localNote p, .detail p { margin: var(--fdo-space-1) 0 0; }
+.detail { margin-top: var(--fdo-space-3); }
+.checks { list-style: none; margin: var(--fdo-space-2) 0; padding: 0; }
+.checks li {
+    padding-inline-start: var(--fdo-space-3);
+    border-inline-start: 2px solid var(--hair);
+    color: var(--fdo-body);
+}
+.identities {
+    user-select: text;
+    display: grid;
+    margin: var(--fdo-space-3) 0 0;
+    grid-template-columns: minmax(0, 100px) minmax(0, 1fr);
+    gap: var(--fdo-space-2);
+    font: var(--fdo-caption);
+}
+.identities dt { color: var(--fdo-muted); font-weight: 500; }
+.identities dd { margin: 0; color: var(--fdo-body); font-family: var(--fdo-mono); }
+@container reading (max-width: 520px) {
+    .pathRow { grid-template-columns: auto minmax(0,1fr); padding: var(--fdo-space-3); }
+    .pathRow > button { grid-column: 2; justify-self: start; }
+    .workspace .lesson .recoveryMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container reading (max-width: 300px) {
+    .workspace .lesson .recoveryMetrics, .identities { grid-template-columns: minmax(0, 1fr); }
+    .workspace .opportunity :is(button, select) { max-width: 100%; }
+    .pathRow { grid-template-columns: minmax(0, 1fr); }
+    .pathRow > :global(.bp6-icon) { display: none; }
+    .pathRow > button { grid-column: 1; }
+}
+@media (forced-colors: active) {
+    .layout nav button[aria-current=page] { outline: 2px solid Highlight; outline-offset: -2px; }
+    .workspace :is(button, select, input, textarea):disabled { color: GrayText; opacity: 1; }
+    .workspace [data-tone] { border: 1px solid currentColor; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .workspace *, .workspace *::after, .workspace *::before { animation: none; transition: none; }
 }

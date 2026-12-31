@@ -1,0 +1,466 @@
+{
+  "version": 1,
+  "protocol": "b058113e18b22451df4bb9657953e571cb555b4019a64b43f5699837ea9f5001",
+  "harness": [
+    "c32047d7116bfa5c0a80525685cbcbdf5b5baae7b941a6bfe3de89e8ca784a34",
+    "c949b67599ed8cc0fc0606a9fcd80e1ffe147a6e6b257c957c2bef2b144b9d98"
+  ],
+  "host": {
+    "os": "Darwin",
+    "release": "27.3.0",
+    "arch": "arm64",
+    "cpu": "Apple M1 Pro",
+    "logical": 10,
+    "memory": 17179869184,
+    "node": "v24.22.3",
+    "sdk": "1.17.0"
+  },
+  "samples": [
+    {
+      "size": 8,
+      "round": 1,
+      "startup": 1894.412875,
+      "bytes": 44620,
+      "rows": [
+        {
+          "read": 54.474041,
+          "inspection": 546.449583,
+          "discovery": 126.019708,
+          "retrieval": 24.823416,
+          "revalidation": 4.027917
+        },
+        {
+          "read": 2.993042,
+          "inspection": 237.894375,
+          "discovery": 143.740209,
+          "retrieval": 3.961791,
+          "revalidation": 0.483125
+        },
+        {
+          "read": 2.139708,
+          "inspection": 182.4015,
+          "discovery": 83.262167,
+          "retrieval": 3.586875,
+          "revalidation": 0.462042
+        },
+        {
+          "read": 2.419208,
+          "inspection": 147.301167,
+          "discovery": 89.053458,
+          "retrieval": 2.973375,
+          "revalidation": 0.457084
+        },
+        {
+          "read": 3.352167,
+          "inspection": 146.534042,
+          "discovery": 92.825416,
+          "retrieval": 2.640041,
+          "revalidation": 0.399209
+        }
+      ]
+    },
+    {
+      "size": 64,
+      "round": 1,
+      "startup": 1133.802708,
+      "bytes": 527940,
+      "rows": [
+        {
+          "read": 77.068792,
+          "inspection": 486.575291,
+          "discovery": 93.089417,
+          "retrieval": 37.882167,
+          "revalidation": 4.530833
+        },
+        {
+          "read": 23.125542,
+          "inspection": 170.654542,
+          "discovery": 91.142292,
+          "retrieval": 14.770625,
+          "revalidation": 2.563292
+        },
+        {
+          "read": 22.327875,
+          "inspection": 163.706416,
+          "discovery": 91.736458,
+          "retrieval": 13.495666,
+          "revalidation": 2.373833
+        },
+        {
+          "read": 21.409375,
+          "inspection": 168.498792,
+          "discovery": 90.33675,
+          "retrieval": 13.639,
+          "revalidation": 2.168792
+        },
+        {
+          "read": 20.205958,
+          "inspection": 162.312333,
+          "discovery": 93.209125,
+          "retrieval": 12.845792,
+          "revalidation": 2.141083
+        }
+      ]
+    },
+    {
+      "size": 8,
+      "round": 2,
+      "startup": 1078.109583,
+      "bytes": 44620,
+      "rows": [
+        {
+          "read": 46.614375,
+          "inspection": 468.387417,
+          "discovery": 97.717834,
+          "retrieval": 20.112333,
+          "revalidation": 1.743708
+        },
+        {
+          "read": 7.201583,
+          "inspection": 153.518333,
+          "discovery": 85.413417,
+          "retrieval": 4.095959,
+          "revalidation": 0.49075
+        },
+        {
+          "read": 2.326209,
+          "inspection": 150.834584,
+          "discovery": 89.809458,
+          "retrieval": 3.211041,
+          "revalidation": 0.453
+        },
+        {
+          "read": 1.990209,
+          "inspection": 142.211083,
+          "discovery": 81.531042,
+          "retrieval": 2.784083,
+          "revalidation": 0.393
+        },
+        {
+          "read": 4.021167,
+          "inspection": 148.758542,
+          "discovery": 84.736167,
+          "retrieval": 2.284042,
+          "revalidation": 0.366292
+        }
+      ]
+    },
+    {
+      "size": 64,
+      "round": 2,
+      "startup": 1073.300791,
+      "bytes": 527940,
+      "rows": [
+        {
+          "read": 70.808167,
+          "inspection": 482.113334,
+          "discovery": 98.460917,
+          "retrieval": 38.581541,
+          "revalidation": 5.0275
+        },
+        {
+          "read": 23.806375,
+          "inspection": 168.298167,
+          "discovery": 85.19675,
+          "retrieval": 14.184458,
+          "revalidation": 2.278875
+        },
+        {
+          "read": 21.974958,
+          "inspection": 168.032167,
+          "discovery": 92.336,
+          "retrieval": 13.511625,
+          "revalidation": 2.211417
+        },
+        {
+          "read": 20.419084,
+          "inspection": 175.403,
+          "discovery": 92.511084,
+          "retrieval": 13.009417,
+          "revalidation": 1.946042
+        },
+        {
+          "read": 19.448834,
+          "inspection": 165.905542,
+          "discovery": 85.897541,
+          "retrieval": 12.490834,
+          "revalidation": 1.889875
+        }
+      ]
+    },
+    {
+      "size": 8,
+      "round": 3,
+      "startup": 1122.429042,
+      "bytes": 44620,
+      "rows": [
+        {
+          "read": 43.14275,
+          "inspection": 497.522625,
+          "discovery": 92.989459,
+          "retrieval": 20.570708,
+          "revalidation": 1.727167
+        },
+        {
+          "read": 7.041625,
+          "inspection": 146.721917,
+          "discovery": 89.655458,
+          "retrieval": 3.982084,
+          "revalidation": 0.475042
+        },
+        {
+          "read": 2.277,
+          "inspection": 154.119666,
+          "discovery": 90.986708,
+          "retrieval": 3.199916,
+          "revalidation": 0.464958
+        },
+        {
+          "read": 2.123542,
+          "inspection": 155.089875,
+          "discovery": 89.066625,
+          "retrieval": 2.698291,
+          "revalidation": 0.388416
+        },
+        {
+          "read": 4.27575,
+          "inspection": 147.616458,
+          "discovery": 84.870625,
+          "retrieval": 2.335916,
+          "revalidation": 0.387875
+        }
+      ]
+    },
+    {
+      "size": 64,
+      "round": 3,
+      "startup": 1130.181125,
+      "bytes": 527940,
+      "rows": [
+        {
+          "read": 81.450958,
+          "inspection": 521.387375,
+          "discovery": 101.260917,
+          "retrieval": 36.04175,
+          "revalidation": 5.143959
+        },
+        {
+          "read": 35.836,
+          "inspection": 204.361084,
+          "discovery": 91.76925,
+          "retrieval": 17.5215,
+          "revalidation": 2.380458
+        },
+        {
+          "read": 22.334041,
+          "inspection": 206.472334,
+          "discovery": 152.349333,
+          "retrieval": 17.510458,
+          "revalidation": 2.352375
+        },
+        {
+          "read": 24.047583,
+          "inspection": 176.138417,
+          "discovery": 86.297959,
+          "retrieval": 15.974709,
+          "revalidation": 1.986125
+        },
+        {
+          "read": 22.192583,
+          "inspection": 172.024625,
+          "discovery": 112.758,
+          "retrieval": 19.321291,
+          "revalidation": 2.811708
+        }
+      ]
+    },
+    {
+      "size": 8,
+      "round": 4,
+      "startup": 1230.849875,
+      "bytes": 44620,
+      "rows": [
+        {
+          "read": 40.439,
+          "inspection": 475.234958,
+          "discovery": 85.559916,
+          "retrieval": 21.761333,
+          "revalidation": 1.710084
+        },
+        {
+          "read": 7.41725,
+          "inspection": 132.512416,
+          "discovery": 81.605958,
+          "retrieval": 4.607833,
+          "revalidation": 0.889125
+        },
+        {
+          "read": 2.257083,
+          "inspection": 130.791625,
+          "discovery": 84.304291,
+          "retrieval": 3.300083,
+          "revalidation": 0.464083
+        },
+        {
+          "read": 1.969416,
+          "inspection": 136.412459,
+          "discovery": 85.173584,
+          "retrieval": 2.835708,
+          "revalidation": 0.398458
+        },
+        {
+          "read": 4.416584,
+          "inspection": 140.276833,
+          "discovery": 89.30875,
+          "retrieval": 2.795375,
+          "revalidation": 0.474209
+        }
+      ]
+    },
+    {
+      "size": 64,
+      "round": 4,
+      "startup": 1207.146333,
+      "bytes": 527940,
+      "rows": [
+        {
+          "read": 71.463583,
+          "inspection": 503.654208,
+          "discovery": 96.096834,
+          "retrieval": 39.558542,
+          "revalidation": 4.80925
+        },
+        {
+          "read": 31.843583,
+          "inspection": 178.621875,
+          "discovery": 90.221708,
+          "retrieval": 16.895458,
+          "revalidation": 2.516042
+        },
+        {
+          "read": 22.314125,
+          "inspection": 169.731459,
+          "discovery": 89.021417,
+          "retrieval": 15.545917,
+          "revalidation": 2.384833
+        },
+        {
+          "read": 21.897667,
+          "inspection": 166.738583,
+          "discovery": 110.329209,
+          "retrieval": 15.868416,
+          "revalidation": 2.1695
+        },
+        {
+          "read": 23.441792,
+          "inspection": 196.674792,
+          "discovery": 103.41325,
+          "retrieval": 15.135625,
+          "revalidation": 2.055084
+        }
+      ]
+    },
+    {
+      "size": 8,
+      "round": 5,
+      "startup": 1321.863917,
+      "bytes": 44620,
+      "rows": [
+        {
+          "read": 42.400291,
+          "inspection": 480.130333,
+          "discovery": 99.444792,
+          "retrieval": 22.257041,
+          "revalidation": 1.764375
+        },
+        {
+          "read": 7.689583,
+          "inspection": 206.731792,
+          "discovery": 89.404167,
+          "retrieval": 4.416333,
+          "revalidation": 0.5245
+        },
+        {
+          "read": 2.542416,
+          "inspection": 149.645709,
+          "discovery": 95.4045,
+          "retrieval": 3.676709,
+          "revalidation": 0.490875
+        },
+        {
+          "read": 2.399167,
+          "inspection": 155.812,
+          "discovery": 82.6365,
+          "retrieval": 3.203083,
+          "revalidation": 0.445417
+        },
+        {
+          "read": 5.7495,
+          "inspection": 162.763042,
+          "discovery": 84.594125,
+          "retrieval": 2.685084,
+          "revalidation": 0.376875
+        }
+      ]
+    },
+    {
+      "size": 64,
+      "round": 5,
+      "startup": 1167.954167,
+      "bytes": 527940,
+      "rows": [
+        {
+          "read": 81.037042,
+          "inspection": 556.634,
+          "discovery": 106.758583,
+          "retrieval": 41.292833,
+          "revalidation": 4.506459
+        },
+        {
+          "read": 25.699916,
+          "inspection": 192.604083,
+          "discovery": 96.161709,
+          "retrieval": 14.731333,
+          "revalidation": 2.369917
+        },
+        {
+          "read": 24.530166,
+          "inspection": 173.42675,
+          "discovery": 92.384375,
+          "retrieval": 13.523292,
+          "revalidation": 2.33025
+        },
+        {
+          "read": 22.731625,
+          "inspection": 174.392875,
+          "discovery": 100.513875,
+          "retrieval": 13.515333,
+          "revalidation": 2.03975
+        },
+        {
+          "read": 21.509834,
+          "inspection": 161.544084,
+          "discovery": 89.355083,
+          "retrieval": 12.7395,
+          "revalidation": 1.911041
+        }
+      ]
+    }
+  ],
+  "seeds": [
+    {
+      "size": 8,
+      "slots": 8,
+      "attempts": 3,
+      "verified": 3,
+      "bytes": 44620
+    },
+    {
+      "size": 64,
+      "slots": 32,
+      "attempts": 12,
+      "verified": 50,
+      "bytes": 527940
+    }
+  ]
+}

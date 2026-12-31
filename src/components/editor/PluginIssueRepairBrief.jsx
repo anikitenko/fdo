@@ -128,27 +128,35 @@ export default function PluginIssueRepairBrief({
     const targets = useMemo(() => base.files.map(file => file.path), [revision, issue.id, issue.revision]);
     const [excluded, setExcluded] = useState([]);
     const [history, setHistory] = useState(null);
+    const historyGeneration = useRef(0);
     const [learningVersion, refreshLearning] = useState(0);
     useEffect(() => {
         const agent = globalThis.window?.electron?.aiCodingAgent;
-        const invalidate = () => {
+        const discard = () => {
+            historyGeneration.current++;
             setHistory(null);
+        };
+        const invalidate = () => {
+            discard();
             refreshLearning(v => v + 1);
         };
         const handlers = [agent?.onMemoryChanged, agent?.onPluginIssuesChanged, agent?.onPluginIssueEvidenceChanged]
             .map(subscribe => subscribe?.(invalidate));
+        handlers.push(agent?.onMemoryInspectionInvalidated?.(discard));
         return () => handlers.forEach(unsubscribe => { if (typeof unsubscribe === 'function') unsubscribe(); });
     }, [workspace]);
     useEffect(() => {
         let active = true;
         const memory = globalThis.window?.electron?.aiCodingAgent?.memory;
+        const generation = historyGeneration.current;
+        const current = () => active && generation === historyGeneration.current;
         if (memory && graph.tests.length) {
             void (async () => {
                 const state = await memory({op:'captureState'});
-                if (!active || !state?.capture) return;
+                if (!current() || !state?.capture) return;
                 const result = await memory({op:'regressionHints', targets, repairPolicy:base.repairPolicy, assistantId:assistant?.id,
                     files:files.map(({path,content}) => ({path,content})), tests:graph.tests.map(({path,content}) => ({path,content}))});
-                if (active && result?.hints) setHistory({graph, targets, assistantId:assistant?.id, workspace, hints:result.hints});
+                if (current() && result?.hints) setHistory({graph, targets, assistantId:assistant?.id, workspace, hints:result.hints});
             })().catch(() => {}); // Optional workspace learning never blocks review.
         }
         return () => {active = false;};

@@ -1,4 +1,7 @@
 /** @jest-environment node */
+import {copyMemorySdk, escapeSdkFile, nestedWildcard} from '../helpers/installedMemorySdk';
+import * as runtimeBundle from '../../src/utils/plugins/runtime/pluginRuntimeBundle';
+import {captureDependencies} from '../../src/utils/persistence/memoryDependencies';
 import {EventEmitter} from 'node:events';
 import fs, {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -30,7 +33,7 @@ jest.mock('../../src/ipc/codingMemory', () => ({editorContextAccess: jest.fn()})
 jest.mock('electron', () => ({dialog: {showMessageBox: jest.fn()}, ipcMain: {handle: jest.fn()}, app: {isPackaged: false, getAppPath: () => process.cwd()}}));
 // CI runs unit tests before packaging the desktop app.
 jest.mock('../../src/utils/plugins/runtime/pluginRuntimeBundle', () => ({
-    getHostPluginNodeModulesPath: () => require('node:fs').realpathSync('node_modules'),
+    getHostPluginNodeModulesPath: jest.fn(() => require('node:fs').realpathSync('node_modules')),
     ensureExecutableEsbuildBinary: () => {},
     loadHostEsbuild: () => require('esbuild'),
 }));
@@ -90,6 +93,7 @@ afterEach(() => {
     globalThis.fetch = originalFetch;
     dialog.showMessageBox.mockReset();
     editorContextAccess.mockReset();
+    runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(fs.realpathSync('node_modules'));
     jest.restoreAllMocks();
 });
 
@@ -1266,3 +1270,236 @@ test.each(['resume','denied','budget','stale'])('measured retry authorization ·
         expect(task.sends).toHaveLength(1);
     }
 },30000);
+
+test.each([['remove', 0], ['change', 0], ['retry', 1], ['expire', 0], ['source', 0], ['valid', 2],
+    ['B.1 declaration escape', 0], ['B.1 runtime escape', 0], ['B.1 retry escape', 1],
+    ['B.1 shadowed default', 0], ['B.1 overwritten exports', 0], ['B.1 type-only bridge', 0],
+    ['B.1 retry runtime escape', 1], ['B.2 conflict', 2], ['B.2 override', 2],
+    ['knowledge removed after consent', 0], ['knowledge schema changed on retry', 1]])(
+    'Patch B final provider boundary · %s', async (mode, expectedPosts) => {
+        const {modules, dist} = copyMemorySdk(mkdtempSync(join(temp, 'installed-')));
+        runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(modules);
+        if (mode.startsWith('B.2')) nestedWildcard(dist, mode);
+        const installed = () => installedSdk.createInstalledSdkValidator(repairContextFixture().files).capabilities;
+        const fingerprint = installed().fingerprint;
+        const {files, intent, state, targets} = repairContextFixture(fingerprint);
+        const child = state.entries[1];
+        const parent = structuredClone(child);
+        parent.id = 'ancestor';
+        const trace = edges => ({version:1, complete:true, origin:crypto.randomUUID(), edges});
+        const prior = parent.history.at(-1).outcome;
+        prior.lineage = trace([]);
+        prior.claim = 'candidate';
+        const outcome = child.history.at(-1).outcome;
+        outcome.lineage = trace([{kind:'repair', id:parent.id, revision:3, stages:['included']}]);
+        outcome.dependencies = captureDependencies(files, targets, [], [{path:targets[0],
+            content:"import {DOM as Widget} from '@anikitenko/fdo-sdk/ui';"}]);
+        state.entries.push(parent);
+        state.limits = {days:90};
+        const deadline = Date.now() + 60000;
+        state.capacity = {records:state.entries.map(e=>({id:e.id, revision:3, expires:e===parent ? deadline : deadline + 60000}))};
+        const posts = [];
+        let sourceCurrent = true;
+        editorContextAccess.mockReturnValue({current:()=>true, currentSource:()=>sourceCurrent,
+            dispatch:jest.fn(), read:async()=>({...state,capture:'learning'})});
+        const router = {...freeRouter, contextLength:32768};
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [router] : fallback);
+        const file = join(dist, 'ui.mjs');
+        const change = () => fs.appendFileSync(file, '\n// changed runtime');
+        rejectRouter(body => {
+            posts.push(body);
+            if (mode === 'retry' && posts.length === 1) change();
+            if (mode === 'knowledge schema changed on retry' && posts.length === 1)
+                fs.appendFileSync(join(dist,'knowledge.schema.json'),' ');
+            if (mode === 'B.1 retry runtime escape' && posts.length === 1) escapeSdkFile(dist, 'ui.mjs');
+            if (mode === 'B.1 retry escape' && posts.length === 1) escapeSdkFile(dist, '@types/DOM.d.ts');
+        });
+        const handler = channel => ipcMain.handle.mock.calls.find(([key]) => key === channel)[1];
+        const sender = Object.assign(new EventEmitter(), {isDestroyed:()=>false});
+        let prompts = 0;
+        const event = {sender, senderFrame:{isDestroyed:()=>false, detached:false, send(channel, message) {
+            if (!message.memoryConsent) return;
+            prompts++;
+            handler(AiCodingAgentChannels.ANSWER_DECISION)(event, {requestId:message.requestId,
+                decisionId:message.decisionId, answers:['Share this reference']});
+            if (mode === 'remove') fs.unlinkSync(file);
+            if (mode === 'knowledge removed after consent') fs.unlinkSync(join(dist,'knowledge.json'));
+            if (mode === 'change') change();
+            if (mode === 'source') sourceCurrent = false;
+            if (mode === 'B.1 shadowed default') {
+                const manifest = join(dist, '..', 'package.json');
+                const pkg = JSON.parse(readFileSync(manifest));
+                const {types, ...runtime} = pkg.exports['./ui'];
+                pkg.exports['./ui'] = {types, default:'./dist/other.cjs', import:runtime.import, require:runtime.require};
+                writeFileSync(join(dist, 'other.cjs'), 'module.exports={}');
+                writeFileSync(manifest, JSON.stringify(pkg));
+            }
+            if (mode === 'B.1 overwritten exports')
+                writeFileSync(join(dist, 'ui.cjs'), 'exports.DOM=1; module.exports={}');
+            if (mode === 'B.1 type-only bridge') {
+                writeFileSync(join(dist, '@types/ui/index.d.ts'), "export * from './bridge'");
+                writeFileSync(join(dist, '@types/ui/bridge.d.ts'), "export type * from '../DOM'");
+            }
+            if (mode === 'B.1 declaration escape') escapeSdkFile(dist, '@types/ui/index.d.ts');
+            if (mode === 'B.1 runtime escape') escapeSdkFile(dist, 'ui.cjs');
+            if (mode === 'expire') jest.spyOn(Date, 'now').mockReturnValue(deadline);
+        }}};
+        const result = await handler(AiCodingAgentChannels.SMART_MODE)(event, {requestId:'memory-sdk-' + mode,
+            assistantId:router.id, prompt:intent, targetFilePath:targets[0], editorContext:{files,intent}});
+        const withheld = mode === 'B.2 conflict';
+        expect(posts.filter(body => body.includes('17 findings to zero'))).toHaveLength(withheld ? 0 : expectedPosts);
+        expect(prompts).toBe(withheld ? 0 : 1);
+        for (const body of posts) {
+            expect(body).not.toMatch(/runtimeExportNames|typeOnlyExportNames|authoring-api.json/);
+        }
+        if (mode === 'remove') expect(installed().entrypoints.some(e=>e.specifier.endsWith('/ui'))).toBe(false);
+        expect(posts.length).toBe(expectedPosts);
+        if (expectedPosts < 2) expect(result.error).toMatch(/expired|SDK evidence changed|context changed/i);
+    }, 30000);
+
+const paragraphTask = 'Use DOMText to render a paragraph and a span.';
+const retryTask = 'Retry JSON storage after a failed flush by saving the same value again.';
+const paragraphId = 'dom-text:ca124c8808d4ce86';
+const storageId = 'storage:c9699cc6933e9b96';
+
+async function captureKnowledge(prompt) {
+    firstReply = JSON.stringify({path:'/index.ts',lines:['export const text = "updated";']});
+    requests.length = 0;
+    const result = await run({prompt, workspaceFiles:[{path:'/index.ts',content:'export const text = "sample";'}]});
+    expect(result.error).toBeUndefined();
+    expect(requests.length).toBe(1);
+    const messages = requests[0].messages.map(m => m.content).join('\n');
+    console.log('SDK guide transport', prompt, requests.length, Math.ceil(Buffer.byteLength(JSON.stringify(requests[0])) / 3),
+        selections().at(-1)?.afterEstimatedInputTokens, result.error?.slice(0,100));
+    return messages;
+}
+
+test('knowledge v2 sends cited concepts and ordered store operations in the real coding envelope', async () => {
+    const dom = await captureKnowledge(paragraphTask);
+    expect(dom).toContain(paragraphId);
+    expect(dom).toContain('sym:.:DOMText');
+    expect(dom).toContain('createPText(content: string');
+    expect(dom).toContain('createSpanText(content: string');
+    expect(dom).toContain('ev-5308515007630ff950edf0b0');
+    expect(dom).not.toContain(storageId);
+    expect(dom.split('SDK KNOWLEDGE BEGIN: ')[1].split('SDK KNOWLEDGE END:')[0]).not.toMatch(/outcome=|Ordered recipe/);
+    const store = await captureKnowledge(retryTask);
+    expect(store).toContain(storageId);
+    expect(store).toContain('StoreWithLifecycle');
+    expect(store).toContain('importKind: type-only');
+    expect(store).toMatch(/storage:pf072656191bb56e[\s\S]*instance\.flush[^\n]+rejects[\s\S]*instance\.set[^\n]+queues-new-write[\s\S]*instance\.flush[^\n]+resolves-after-write/);
+    expect(store).toContain('StoreWithLifecycle = StoreType & StoreLifecycle');
+    expect(store).toContain('set<T = unknown>(key: string, value: T): void');
+    expect(store).toContain('flush?: () => Promise<void>');
+    expect(store).not.toContain(paragraphId);
+    expect(await captureKnowledge('Fix the color of this heading')).not.toContain('SDK KNOWLEDGE BEGIN');
+}, 60000);
+
+test('knowledge v2 follows one selected installation across cache drift, removal and restoration', async () => {
+    const {modules,dist} = copyMemorySdk(mkdtempSync(join(temp,'knowledge-')));
+    const file = join(dist,'knowledge.json');
+    const original = readFileSync(file,'utf8');
+    for (const name of ['@types/node','undici-types']) {
+        fs.mkdirSync(join(modules,'@types'),{recursive:true});
+        fs.symlinkSync(fs.realpathSync('node_modules/' + name),join(modules,name),'junction');
+    }
+    const staged = fs.realpathSync('node_modules');
+    const installed = () => installedSdk.createInstalledSdkValidator().capabilities.fingerprint;
+    runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(modules);
+    const before = installed();
+    const index = knowledge.getCachedFdoSdkKnowledgeIndex();
+    const initial = await captureKnowledge(paragraphTask);
+    const evidence = text => text.match(/SDK KNOWLEDGE BEGIN:[\s\S]*?SDK KNOWLEDGE END: [^\n]+/)[0];
+    const originalGroup = evidence(initial);
+    const stat = fs.statSync(file);
+    const replaced = original.replace('ca124c8808d4ce86','ca124c8808d4ce87');
+    expect(replaced).not.toBe(original);
+    writeFileSync(file,replaced);
+    fs.utimesSync(file,stat.atime,stat.mtime);
+    expect(installed()).not.toBe(before);
+    expect(index.currentKnowledge()).toBe(false);
+    for (const change of ['same-size','absent','stale','unsupported','malformed','schema']) {
+        if (change === 'absent') fs.unlinkSync(file);
+        if (change === 'stale') writeFileSync(file,JSON.stringify({...JSON.parse(original),status:'stale'}));
+        if (change === 'unsupported') writeFileSync(file,JSON.stringify({...JSON.parse(original),schemaVersion:'9.0.0'}));
+        if (change === 'malformed') writeFileSync(file,'{');
+        if (change === 'schema') {
+            writeFileSync(file,original);
+            fs.appendFileSync(join(dist,'knowledge.schema.json'),' ');
+        }
+        const body = await captureKnowledge(paragraphTask);
+        expect(body).not.toContain('SDK KNOWLEDGE BEGIN');
+        expect(body).toContain('createPText(content: string');
+        expect(body).toContain('SDK CONTRACT BEGIN: sym:.:DOMText');
+        expect(installed()).not.toBe(before);
+    }
+    runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(staged);
+    expect(evidence(await captureKnowledge(paragraphTask))).toBe(originalGroup);
+}, 90000);
+
+const helperTask = 'Use createPText and createSpanText.';
+test.each(['on','off','tight'])('K.1 helper-only contracts with guide %s', async mode => {
+    if (mode === 'off') {
+        const {modules,dist} = copyMemorySdk(mkdtempSync(join(temp,'members-')));
+        runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(modules);
+        fs.mkdirSync(join(modules,'@types'),{recursive:true});
+        for (const name of ['@types/node','undici-types'])
+            fs.symlinkSync(fs.realpathSync('node_modules/'+name),join(modules,name),'junction');
+        fs.unlinkSync(join(dist,'knowledge.json'));
+    }
+    if (mode === 'tight') assistant.contextLength = 21600;
+    const text = await captureKnowledge(helperTask);
+    expect(text.includes('SDK CONTRACT BEGIN: sym:.:DOMText')).toBe(true);
+    for (const member of ['createPText','createSpanText'])
+        expect(text).toContain(member+'(content: string, options?: Partial<DOMOptions>, id?: string): string;');
+    expect(text.includes(paragraphId)).toBe(mode === 'on');
+    if (mode === 'on') expect(new Set(text.match(/ev-[a-f0-9]{24}/g)).size).toBe(4);
+});
+
+test.each([['/ui','DOM'],['/ui','View'],['','DOM'],['','View']])('K.1 binding %s as %s', async (suffix,local) => {
+    const content = "import { DOM as "+local+" } from '@anikitenko/fdo-sdk"+suffix+"';";
+    firstReply = JSON.stringify({path:'/index.ts',lines:[content,'export const updated = true;']});
+    await run({prompt:'Use DOM via '+local+'.',workspaceFiles:[{path:'/index.ts',content}]});
+    expect(requests.length).toBe(1);
+    const text = requests[0].messages.map(m=>m.content).join('\n');
+    expect(text.includes('SDK CONTRACT BEGIN: sym:.'+suffix+':DOM\n')).toBe(true);
+    expect(text.includes('dom:cac612d4d6e0de8f')).toBe(!suffix);
+    expect(/sym:\.:DOM\b/.test(text)).toBe(!suffix);
+});
+
+test.each([['before',0],['off',1],['tight',1],['replace',1],['root',1],['unchanged',2]])(
+    'K.1 routing rejection %s', async (mode,count) => {
+        const {modules,dist} = copyMemorySdk(mkdtempSync(join(temp,'routing-')));
+        runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(modules);
+        const file = join(dist,'@types/DOMText.d.ts');
+        if (mode !== 'tight') fs.unlinkSync(join(dist,'knowledge.json'));
+        // Lifecycle recording slices the array on every event. Keep the
+        // hook through those slices and mutate only after evidence selection.
+        class Records extends Array {
+            push(event) {
+                if (event.event === 'sdk-evidence-selection' && fs.existsSync(file)) fs.unlinkSync(file);
+                return super.push(event);
+            }
+        }
+        if (mode === 'before') globalThis.__FDO_E2E_CODING_LIFECYCLE__ = new Records();
+        const router = {...freeRouter,id:assistant.id,contextLength:mode === 'tight' ? 21600 : 32768};
+        settings.get.mockImplementation((key, fallback) => key === 'ai.coding' ? [router] : fallback);
+        rejectRouter(body => {
+            requests.push(JSON.parse(body));
+            if (requests.length !== 1) return;
+            if (mode === 'root') {
+                const next = copyMemorySdk(mkdtempSync(join(temp,'other-')));
+                fs.unlinkSync(join(next.dist,'knowledge.json'));
+                runtimeBundle.getHostPluginNodeModulesPath.mockReturnValue(next.modules);
+            } else if (mode === 'replace') writeFileSync(file,readFileSync(file,'utf8').replaceAll('createPText','createXText'));
+            else if (!['unchanged','before'].includes(mode)) fs.unlinkSync(file);
+        });
+        const result = await run({prompt:paragraphTask,workspaceFiles:[{path:'/index.ts',content:'export const text = "sample";'}]});
+        console.log('K.1 routing',mode,requests.length,selections().at(-1)?.afterEstimatedInputTokens,result.error?.slice(0,90));
+        if (mode === 'before') expect(fs.existsSync(file)).toBe(false);
+        expect(requests.length).toBe(count);
+        for (const body of requests) {
+            expect(JSON.stringify(body)).toContain('createPText(content: string');
+            expect(JSON.stringify(body)).not.toContain(paragraphId);
+        }
+    });

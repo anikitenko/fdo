@@ -11,13 +11,20 @@ function reviewedWorkspaceFiles() {
     const loaded = {exports: Object.create(null)};
     const source = esbuild.buildSync({stdin: {contents: `
         export {installedSdkCapabilities} from './src/utils/sdk/installedSdkCapabilities.js';
+        export {hostSdkRoot} from './src/utils/sdk/sdkProvenance.js';
         export {workspaceAuthoringContract} from './src/utils/sdk/pluginAuthoringContract.js';
     `, resolveDir: process.cwd()},
         bundle: true, platform: 'node', format: 'cjs', write: false}).outputFiles[0].text;
     new Function('require', 'module', 'exports', source)(require, loaded, loaded.exports);
-    const requireSdk = createRequire(path.resolve('dist/main/node_modules/fixture-sdk-context.cjs'));
-    const capabilities = loaded.exports.installedSdkCapabilities(requireSdk, {});
+    // The v3 fingerprint includes proven runtime exports from this exact staging root.
+    const modules = path.resolve('dist/main/node_modules');
+    const requireSdk = createRequire(path.join(modules, 'fdo-plugin-sdk-contract.cjs'));
+    const packageRoot = loaded.exports.hostSdkRoot(modules, requireSdk);
+    const capabilities = loaded.exports.installedSdkCapabilities(requireSdk, requireSdk('@anikitenko/fdo-sdk'), {packageRoot});
     const {host, contract} = loaded.exports.workspaceAuthoringContract();
+    if (capabilities.sdkVersion !== host.sdk || host.sdk !== require('../../../package.json').dependencies['@anikitenko/fdo-sdk']) {
+        throw new Error('Reviewed fixture requires the pinned SDK in both the install and dist/main. Rebuild the host.');
+    }
     const fingerprint = createHash('sha256').update(capabilities.fingerprint)
         .update(JSON.stringify({host, contract})).digest('hex');
     const testFile = '/fixture-sdk-baseline.test.ts';

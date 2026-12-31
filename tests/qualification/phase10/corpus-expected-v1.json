@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "threshold": 3,
+  "checkpoints": {
+    "A": {"roots":["A"],"validations":0,"included":false},
+    "R": {"roots":["A"],"validations":0,"included":false},
+    "V": {"roots":["A"],"validations":1,"included":false},
+    "G": {"roots":["A"],"validations":1,"included":false},
+    "B": {"roots":["A","B"],"validations":1,"included":false},
+    "C": {"roots":["A","B","C"],"validations":1,"included":true}
+  },
+  "primary": [
+    {"operation":"window.clearTimeout","cases":["A","B","C","G","R","T"],"roots":["A","B","C"],"contrary":["V"],"unresolved":["R"],"occurrences":5,"validations":1,"recoveries":1,"included":true},
+    {"operation":"window.setTimeout","cases":["X"],"roots":["X"],"contrary":[],"unresolved":[],"occurrences":1,"validations":0,"recoveries":0,"included":false}
+  ],
+  "unclassified":["U"],
+  "isolated":{"roots":["W"],"included":false},
+  "retrieval":{"current":["V"],"unrelated":["V"],"changed":[],"alternate":[]},
+  "review":{"cause":"documentation","severity":"medium","reviewed":true},
+  "report":{"schemaVersion":1,"category":"documentation-gap","evidence":{"errorCode":"DANGEROUS_RUNTIME_API","fixture":"synthetic-v1-window.clearTimeout"},"versions":{"fdo":"1.0.7","sdk":"1.17.0"}},
+  "local":{"picker":1,"reports":1,"status":"reported","submissions":0,"outbound":0,"markerLeaks":0},
+  "alternate":{"beforeFamilies":3,"reviewedFamilies":2,"hosts":["1.0.7","1.0.8"],"roots":["N"],"included":false,"contrary":["V"],"validations":0,"recoveries":0,"withdrawnFamilies":3},
+  "forgotten":{"roots":["B","C"],"included":false,"sharing":false,"reviewed":false},
+  "disabled":{"candidates":0}
+}

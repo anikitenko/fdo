@@ -1,9 +1,9 @@
 import {applicationInstruction} from './knowledgeApplication.cjs';
-import {dispatchEvidence, guideDigest} from '../../persistence/evidenceLineage';
+import {dispatchEvidence, evidenceGraph, guideDigest} from '../../persistence/evidenceLineage';
 import {matchingFailures} from '../../persistence/failureGroups';
 import {registryPolicyRevision} from '../../persistence/repairOutcomes';
 import {retrieveStrategies} from './repairStrategies';
-import {skillRevisions} from '../../persistence/memoryDependencies';
+import {dependencyIndex, skillRevisions} from '../../persistence/memoryDependencies';
 import {createHash} from 'node:crypto';
 import {readPluginAcceptanceCriteria} from '../../plugins/authoring/pluginAcceptanceCriteria';
 import {readSkillFingerprint} from '../../sdk/pluginGuideFingerprint';
@@ -66,13 +66,41 @@ function label(assistant) {
         .filter(Boolean).join(' · '), {apiKey: assistant.apiKey});
 }
 
+// Private to a prepared request. Resolve through the same positive graph
+// used for retrieval. A retained revision is immutable, but its deadline
+// and the review of an attached strategy can change independently.
+function evidenceBinding(state, reference, index, sdk, host) {
+    const entry = state.entries.find(e => e.id + '/' + e.history.at(-1).revision === reference);
+    const graph = evidenceGraph(state.entries, {capacity: state.capacity});
+    const contributors = graph.dependencies(entry);
+    if (!contributors) return;
+    const revisions = [];
+    let expires = Infinity;
+    for (const item of contributors) {
+        const last = item.history.at(-1);
+        const outcome = last.outcome;
+        if (outcome && (outcome.sdk !== sdk || outcome.host !== host || outcome.policy !== registryPolicyRevision ||
+            index.checkSdk(outcome.dependencies) ||
+            ((outcome.evolution?.assistant || outcome.dependencies.skills.length) && !index.sameSkills(outcome.dependencies.skills)))) return;
+        const record = state.capacity?.records?.find(r => r.id === item.id);
+        const deadline = record?.expires ?? (state.limits?.days && last.updated + state.limits.days * 86400000);
+        if (deadline !== undefined) {
+            if (!Number.isSafeInteger(deadline)) return;
+            expires = Math.min(expires, deadline);
+        }
+        revisions.push([item.id, last.revision, item.strategy?.revision, deadline]);
+    }
+    return {reference, expires, stamp: revision(JSON.stringify(revisions))};
+}
+
 // One session per editor invocation, never cached by model, chat or workspace.
 // The original prompt remains an indivisible required item throughout recovery.
 export function createCodingContext({files, intent, targets, primary, read, library, verifiedOnly, current, configured, localOnly,
-    validator, host, publish, ask, inspect, dispatch, onLessonDispatch, priorApplication, resumed, currentSkills, currentSdk, sdkEvidence = new Set(), semantic = true}) {
+    validator, host, publish, ask, inspect, dispatch, onLessonDispatch, priorApplication, resumed, currentSkills, currentSdk, currentSource, sdkEvidence = new Set(), semantic = true}) {
     const permissions = new Map();
     let reviewedConflict;
     const pinned = destination(primary);
+    const sdk = validator?.capabilities.fingerprint;
     const revisionOfFiles = revision(JSON.stringify(files));
     const project = new Map();
     return async function assemble({assistant, prompt, step, reserve = 0, measure = text => bytes(text) + reserve, outputTokens, image, routed, skills = []}) {
@@ -199,7 +227,9 @@ export function createCodingContext({files, intent, targets, primary, read, libr
         const seen = new Set();
         let block = '';
         let shared = false;
-        let expires = Infinity;
+        const bindings = [];
+        let latest = state;
+        let index;
         for (const candidate of items) {
             const memory = candidate.sharing === 'ask';
             const raw = memory ? candidate.text : withoutRepairReferences(candidate.text);
@@ -233,12 +263,20 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 const allowed = text === lesson.text && current() && lesson.valid() &&
                     await ask({destination: label(assistant), excerpt: text, library: true, reason: candidate.relevance});
                 const live = allowed && current() && await read().catch(() => null);
-                if (!live?.enabled || live.error || live.token !== state.token || !current() || !lesson.valid()) {
+                if (!live?.enabled || live.error || live.token !== state.token || live.capture !== state.capture ||
+                    (lesson.revalidate && !await lesson.revalidate()) || !current() || !lesson.valid(live)) {
                     record(candidate, 'withheld', 'no current permission');
                     continue;
                 }
+                latest = live;
                 shared = includeLesson = true;
             } else if (memory) {
+                index ??= dependencyIndex({files, targets: scope, skills, capabilities: validator?.capabilities});
+                const binding = evidenceBinding(state, candidate.revision, index, sdk, host);
+                if (!binding) {
+                    record(candidate, 'withheld', 'evidence unavailable');
+                    continue;
+                }
                 const grant = JSON.stringify([pinned, state.token, revisionOfFiles, candidate.revision, key]);
                 if (!permissions.has(candidate.source)) {
                     previews.add(candidate.revision);
@@ -253,10 +291,8 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                     record(candidate, 'withheld', 'no current permission');
                     continue;
                 }
-                if (live.limits?.days) {
-                    const deadline = live.capacity?.records.find(record => record.id === entry.id)?.expires;
-                    expires = Math.min(expires, deadline ?? entry.history.at(-1).updated + live.limits.days * 86400000);
-                }
+                bindings.push(binding);
+                latest = live;
                 shared = true;
             }
             block += part;
@@ -271,16 +307,18 @@ export function createCodingContext({files, intent, targets, primary, read, libr
             async revalidate() {
                 if (!shared) return;
                 const live = current() && await read().catch(() => null);
-                if (!live?.enabled || live.error || live.token !== token || live.capture !== capture) {
+                if (!live?.enabled || live.error || live.token !== token || live.capture !== capture ||
+                    (includeLesson && lesson.revalidate && !await lesson.revalidate())) {
                     throw Object.assign(new Error('Memory permission expired. Start a new request.'), {pause:true});
                 }
+                latest = live;
             },
             dispatched() {
                 try {
                     if (!dispatch || !state?.enabled || !state.capture || !current()) return;
                     if (verifiedOnly && verifiedDispatch) {
                         verifiedDispatch=false;
-                        onLessonDispatch?.(includeLesson && lesson.valid() ? lesson : undefined);
+                        onLessonDispatch?.(includeLesson && lesson.valid(latest) ? lesson : undefined);
                     }
                     const guides = new Map();
                     for (const file of files) {
@@ -301,16 +339,10 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                 }
                 if (!current()) throw new Error('Coding context changed. Start a new request with the current workspace.');
                 if (shared) {
-                    if (includeLesson) {
-                        if (sent || !lesson.valid() || revision(JSON.stringify(files)) !== revisionOfFiles)
-                            throw new Error('Library permission expired. Start a new request.');
-                        sent = true;
-                    }
-                    if (Date.now() >= expires) throw new Error('Memory expired. Start a new request.');
                     if (currentSkills && revision(JSON.stringify(skillRevisions(currentSkills(assistant)))) !== skillStamp) {
                         throw new Error('Assigned skills changed. Start a new request.');
                     }
-                    if (currentSdk && currentSdk() !== validator?.capabilities.fingerprint) {
+                    if (currentSdk && currentSdk() !== sdk) {
                         throw new Error('SDK evidence changed. Start a new request.');
                     }
                     const live = configured(assistant.id);
@@ -321,6 +353,17 @@ export function createCodingContext({files, intent, targets, primary, read, libr
                     if (Math.ceil(actualBytes / 3) + outputTokens + (image ? IMAGE_ALLOWANCE : 0) > providerProfile({
                         ...live, modelMetadata: assistant.modelMetadata || live.modelMetadata,
                     }).context) throw overflow();
+                    const sourceChanged = (currentSource && !currentSource()) || revision(JSON.stringify(files)) !== revisionOfFiles;
+                    if (includeLesson && (sent || !lesson.valid(latest) || sourceChanged))
+                        throw new Error('Library permission expired. Start a new request.');
+                    if (sourceChanged)
+                        throw new Error('Coding context changed. Start a new request with the current workspace.');
+                    for (const binding of bindings) {
+                        if (evidenceBinding(latest, binding.reference, index, sdk, host)?.stamp !== binding.stamp ||
+                            Date.now() >= binding.expires)
+                            throw new Error('Memory expired or evidence changed. Start a new request.');
+                    }
+                    if (includeLesson) sent = true;
                 }
                 verifiedDispatch=true;
             },

@@ -107,3 +107,18 @@ test('keeps the current issue expanded while refreshing its review decision',asy
     rerender(<IssueLearning token="after" getFiles={getFiles}/>);
     expect(await screen.findByRole('button',{name:'Review broader reuse'})).toBeVisible();
 });
+
+test('peer invalidation clears an inspection and a delayed reply cannot reinstate it', async () => {
+    let discard, release;
+    const api = window.electron.aiCodingAgent;
+    api.onMemoryInspectionInvalidated = callback => { discard = callback; };
+    const {rerender} = render(<IssueLearningStatus issue={issue} getFiles={getFiles}/>);
+    expect(await screen.findByText(/Verified repair/)).toBeVisible();
+    act(() => discard());
+    expect(screen.queryByText(/Verified repair/)).toBeNull();
+    api.memory.mockImplementation(data => data.op === 'captureState' ? {capture:'enabled'} :
+        new Promise(resolve => {release = resolve;}));
+    await act(async () => rerender(<IssueLearningStatus issue={{...issue,revision:7}} getFiles={getFiles}/>));
+    await act(async () => { discard(); release(response); });
+    expect(screen.queryByText(/Verified repair/)).toBeNull();
+});

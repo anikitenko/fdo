@@ -14,7 +14,7 @@ export function codingAdmission({assistant, outputTokens, image, format, message
     const imageTokens = image ? IMAGE_ALLOWANCE : 0;
     const budget = (profile.context - outputTokens - imageTokens) * 3;
     const imageData = image ? image.slice(image.indexOf(',') + 1) : '';
-    let required = [];
+    let required = [], groups = [], currentKnowledge;
     const cliBytes = (body, schema, tools, instructions = []) => bytes(body) + (schema ? bytes(encoded(schema)) : 0)
         + (tools.length ? bytes(encoded(tools)) : 0)
         + instructions.reduce((total, content) => total + bytes(content), 0);
@@ -34,6 +34,12 @@ export function codingAdmission({assistant, outputTokens, image, format, message
         return size;
     }
     function verify(text, serialized = false) {
+        if (currentKnowledge && !currentKnowledge()) throw limitError('Installed SDK knowledge changed. Prepare a fresh request.');
+        for (const group of groups) {
+            if (!text.includes(serialized ? encoded(group.text).slice(1, -1) : group.text)) {
+                throw limitError('Selected SDK knowledge group is incomplete in the provider request.');
+            }
+        }
         for (const declaration of required) {
             if (!text.includes(serialized ? encoded(declaration).slice(1, -1) : declaration)) {
                 throw limitError('Required SDK declaration is missing from the provider request.');
@@ -45,7 +51,12 @@ export function codingAdmission({assistant, outputTokens, image, format, message
         select(prompt, evidence) {
             const selection = selectSdkEvidenceForDispatch({prompt, evidence, measure,
                 maxPromptBytes: budget, responseTokens: outputTokens, imageTokens});
-            if (selection.ok) required = evidence.blocks.filter(block => block.selection === 'required').map(block => block.text);
+            // A rejected alternative cannot clear the last admitted evidence.
+            if (selection.ok) {
+                groups = (evidence.groups || []).filter(group => selection.selectedKnowledge.includes(group.id));
+                required = evidence.blocks.filter(block => block.selection === 'required').map(block => block.text);
+                currentKnowledge = required.length || groups.length ? evidence.currentKnowledge : undefined;
+            }
             return selection;
         },
         prepared(body) {
