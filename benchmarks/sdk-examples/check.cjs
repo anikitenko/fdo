@@ -4,14 +4,25 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { readCohort } = require('./cohort.cjs');
+const { digest, readCohort } = require('./cohort.cjs');
 const historical = require('../../docs/assets/adaptive-repair/sdk-completion-offline.json');
-const current = require('../../docs/assets/adaptive-repair/sdk-1.16.1-offline.json');
+const previous = require('../../docs/assets/adaptive-repair/sdk-1.16.1-offline.json');
+const current = require('../../docs/assets/adaptive-repair/sdk-1.17.0-offline.json');
 const { cases, plugins, entries, fingerprint, sdkDigest } = require('./catalog.cjs');
 const { evaluate, gradeEdit, gradeReview, integrity } = require('./run.cjs');
 
 const report = (t) => ({ findings: [{ path: t.file, quote: t.mutation, category: t.category }] });
 const edit = (t, after = t.original) => ({ path: t.file, before: t.mutation, after });
+
+test('identical example and declaration trees do not transfer the 1.16.1 qualification', () => {
+    const archive = require.resolve('../../docs/assets/adaptive-repair/sdk-1.16.1-offline.json');
+    assert.equal(digest(fs.readFileSync(archive)), '647f4872aa49d84615450eb7f88835529891bb22b76b9557dd8ec8662a72411e');
+    assert.equal(current.sdk, '1.17.0');
+    assert.equal(current.sdkDigest, previous.sdkDigest);
+    assert.equal(current.declarationDigest, previous.declarationDigest);
+    assert.notEqual(current.integrity, previous.integrity);
+    assert.notEqual(current.fingerprint, previous.fingerprint);
+});
 
 test('matching examples cannot authorize another SDK, changed declarations or a changed tree', (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-cohort-'));
@@ -20,12 +31,12 @@ test('matching examples cannot authorize another SDK, changed declarations or a 
     assert.equal(readCohort(root).provenance.sdkDigest, historical.sdkDigest);
     const manifest = path.join(root, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    for (const version of [historical.sdk, '1.16.2']) {
+    for (const version of [historical.sdk, previous.sdk, '1.16.2']) {
         fs.writeFileSync(manifest, JSON.stringify({ ...pkg, version }));
         assert.throws(() => readCohort(root), /Unsupported SDK benchmark cohort/);
     }
     fs.writeFileSync(manifest, JSON.stringify(pkg));
-    for (const file of ['dist/@types/version.d.ts', 'examples/02-interactive-plugin.ts']) {
+    for (const file of ['dist/@types/version.d.ts', 'examples/02-interactive-plugin.ts', pkg.main]) {
         const target = path.join(root, file);
         const original = fs.readFileSync(target);
         fs.appendFileSync(target, '\n');
@@ -186,8 +197,11 @@ test('paired SDK reports reject missing, duplicate, inconsistent and stale resul
     assert.throws(() => report([inputs[1], ...inputs.slice(1)]));
     assert.throws(() => report(inputs.map((row) => ({ ...row, sdk: historical.sdk }))));
     assert.throws(() => report(inputs.map((row) => ({ ...row, fingerprint: historical.fingerprint }))));
+    assert.throws(() => report(inputs.map((row) => ({ ...row, sdk: previous.sdk, fingerprint: previous.fingerprint }))));
     for (const change of [
         { sdk: historical.sdk },
+        { sdk: previous.sdk },
+        { fingerprint: previous.fingerprint },
         { sdk: '1.16.2' },
         { sdkDigest: '0'.repeat(64) },
         { fingerprint: historical.fingerprint },

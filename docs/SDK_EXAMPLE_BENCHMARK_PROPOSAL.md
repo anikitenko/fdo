@@ -2,37 +2,39 @@
 
 **Pilot and roadmap** · Use the same SDK package as the FDO build. A package upgrade starts a new cohort. Keep these results separate from the [blinded convention study](ADAPTIVE_REPAIR_RETENTION.md). Public examples may already be familiar to a model.
 
-## Current offline cohort · SDK 1.16.1
+## Current offline cohort · SDK 1.17.0
 
-On 26 December 2026, the [1.16.1 offline record](assets/adaptive-repair/sdk-1.16.1-offline.json) reproduced **21/21** numbered entry points with no diagnostics under registry TypeScript 6.0.3 (strict, no emit, existing `skipLibCheck`). The 16 plugins and five UI demos include two entries numbered 13. Six examples have two independent in-memory faults each. All 48 variants compiled. Across the 12 cases, 12 clean and 12 alternate valid implementations passed, while 12 seeded defects and 12 plausible wrong implementations failed the intended behavioral assertions (`behavior`). The fake host exercises selected methods. These controls establish fixture and grader behavior only. There were no live requests or model-quality measurements.
+The [1.17.0 offline record](assets/adaptive-repair/sdk-1.17.0-offline.json) covers the SDK installed by the application lockfile. The published archive matched the qualified release archive byte for byte. All 166 published files matched the installation. The 37 example inputs and 75 declarations have the same bytes as 1.16.1. The package integrity and experiment fingerprint differ.
+
+Before execution, the expected entry list was derived from the verified archive. The fixed criteria remained 21 numbered entry points (16 plugins and five UI demos), two mutations in each of six examples and four outcomes per case. On Node 24.22.3, all 21 originals and 48 variants compiled under registry TypeScript 6.0.3 with strict checking, no emit and the existing `skipLibCheck`. All 12 originals and 12 alternate fixes passed the behavioral checks. All 12 seeded defects and 12 plausible wrong fixes failed specifically on behavior. The fake host checks selected methods. No provider was invoked.
 
 | Input | Verified value |
 | --- | --- |
-| npm tarball integrity from the root lockfile | `sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==` |
-| 37 TypeScript/CSS example files | `b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13` |
-| 75 published declarations | `0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30` |
-| Experiment fingerprint | `94778b3b0b18e186c1241c31c91b0c8babc97cc2ee23a29a3b1b95547e7e04ed` |
+| Published archive SHA-256 | `a6b67da15938389a237f0ba66a9c7dd6efd72b2bf4e39540a735872e6abd8a1a` |
+| npm tarball integrity | `sha512-vvphY5hSz5kzNoMvLGXaju/ySH7/JXmnSgIt/bVZXO9GIq2/VYGWIbXzdJcE8ax73j0LN5B3icSD6YqD3yoz/w==` |
+| Installed package tree excluding npm's nested dependencies | `383ae9a09162f3995340cc3f7fb422f5d140423011584e46068cf108733d751b` |
+| TypeScript/CSS example tree | `b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13` |
+| Declaration tree | `0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30` |
+| Experiment fingerprint | `d5b3334bf3c9339e1303252e7c09c6b8595736859a53df1338b5f0ce8e5ed61b` |
 
-The [cohort check](../benchmarks/sdk-examples/cohort.cjs) pins the host dependency, locked version and integrity, installed package identity, counts and both trees. Each tree digest is SHA-256 of compact JSON containing sorted `[path, SHA256(file bytes)]` pairs with slash separators and lowercase hex hashes. Example paths are relative to `examples/` and include `.ts` and `.css`. Declaration paths are package-relative `dist/**/*.d.ts`. The [catalog](../benchmarks/sdk-examples/catalog.cjs) fingerprints this provenance, TypeScript version and ordered source hashes covering the cohort check, catalog, grader, runner, reporter, adapters and frozen protocol. The 1.15.0 example digest matches. It cannot establish declaration or experiment equivalence. The reporter requires the current SDK, example digest and fingerprint on every record and exactly one record per route and case.
+The [cohort check](../benchmarks/sdk-examples/cohort.cjs) pins the host dependency, both lockfile positions and integrity, installed package identity, counts and all three trees. Each tree digest is SHA-256 of compact JSON containing sorted `[path, SHA256(file bytes)]` pairs with slash separators and lowercase hex hashes. Example paths are relative to `examples/` and include `.ts` and `.css`. Declaration paths are package-relative `dist/**/*.d.ts`. The [catalog](../benchmarks/sdk-examples/catalog.cjs) fingerprints this provenance, TypeScript version and ordered source hashes covering the cohort check, catalog, grader, runner, reporter, adapters and frozen protocol. The 1.15.0 example digest matches. It cannot establish declaration or experiment equivalence. The reporter requires the current SDK, example digest and fingerprint on every record and exactly one record per route and case.
 
 ### Reproduce package verification
 
-From the repository root with the locked dependencies installed, fetch the public archive separately from the offline run. Check its SHA-512 before extraction. All 163 published files matched the installed package byte for byte. An independent Python `hashlib` calculation on the tar members and installed files reproduced both tree digests.
+Use a local copy of the published tarball and the locked install. Verify integrity before extraction. The same command works with the historical package only in its own checkout.
 
 ```sh
 set -e
 D=$(mktemp -d)
-curl -q --fail --silent --show-error --max-time 45 --proto '=https' \
-  https://registry.npmjs.org/@anikitenko/fdo-sdk/-/fdo-sdk-1.16.1.tgz -o "$D/fdo-sdk-1.16.1.tgz"
-node - "$D/fdo-sdk-1.16.1.tgz" <<'NODE'
+node - "${SDK_ARCHIVE:?Set SDK_ARCHIVE to the local npm tarball}" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const lock = require('./package-lock.json').packages['node_modules/@anikitenko/fdo-sdk'];
 const bytes = fs.readFileSync(process.argv[2]);
 assert.equal('sha512-' + require('node:crypto').createHash('sha512').update(bytes).digest('base64'), lock.integrity);
 NODE
-tar -xzf "$D/fdo-sdk-1.16.1.tgz" -C "$D"
-diff -qr "$D/package" node_modules/@anikitenko/fdo-sdk
+tar -xzf "$SDK_ARCHIVE" -C "$D"
+diff -qr -x node_modules "$D/package" node_modules/@anikitenko/fdo-sdk
 node -e "console.log(require('./benchmarks/sdk-examples/cohort.cjs').readCohort(process.argv[1]).provenance)" "$D/package"
 ```
 
@@ -51,20 +53,22 @@ The clean inputs and dependencies are identical within a pair. Each mutation lea
 
 ### Reproduce offline CI
 
-Run at the repository root after `npm ci` using Node 24 (local run on 24.22.3). CI compares the generated file byte for byte with the checked-in record before uploading `sdk-1.16.1-offline`. The 24 tests include synthetic complete and incomplete pairs, mixed versions, stale fingerprints, changed declarations and changed example bytes.
+Run at the repository root after `npm ci` using Node 24 (local run on 24.22.3). CI compares the generated file byte for byte with the checked-in record before uploading `sdk-1.17.0-offline`. The 25 tests include synthetic complete and incomplete pairs, mixed versions, stale fingerprints, changed declarations and changed example bytes.
 
 ```sh
 set -e
 export CI=true FDO_E2E_LIVE_AI=0
 node --test benchmarks/sdk-examples/check.cjs
 mkdir -p artifacts
-node benchmarks/sdk-examples/run.cjs > artifacts/sdk-1.16.1-offline.json
-cmp docs/assets/adaptive-repair/sdk-1.16.1-offline.json artifacts/sdk-1.16.1-offline.json
+node benchmarks/sdk-examples/run.cjs > artifacts/sdk-1.17.0-offline.json
+cmp docs/assets/adaptive-repair/sdk-1.17.0-offline.json artifacts/sdk-1.17.0-offline.json
 ```
+
+The separate Jest step generates `artifacts/coding-memory-benchmark.json` from the paired scripted memory test. Its SDK version comes from the installed package. It cannot be generated if the earlier SDK gate stops the job. The prompt-ablation test writes current results to `artifacts/prompt-ablation/`, leaving the checked-in 1.16.1 report and summary under `benchmarks/prompt-ablation/` untouched.
 
 ### Separate Userscript Studio check
 
-The example now pins the host's 1.16.1 dependency. The isolated Electron test passed with a loopback mock. It compiles the copied project through the FDO CLI, deploys `dist/index.cjs`, loads the plugin UI and exercises review, restoration and export. This example is outside the 21 SDK entry points.
+The example retains its own 1.16.1 dependency. The isolated Electron test passed with a loopback mock. It compiles the copied project through the FDO CLI, deploys `dist/index.cjs`, loads the plugin UI and exercises review, restoration and export. This example is outside the 21 SDK entry points.
 
 ```sh
 npm run build:main && npm run build:preload && npm run build:renderer
@@ -72,13 +76,13 @@ FDO_E2E_LIVE_AI=0 FDO_TEST_COMPARISON=0 npm run test:e2e -- tests/e2e/userscript
   --grep 'Userscript Studio generates' --workers=1 --retries=0 --output="$(mktemp -d)/studio-output"
 ```
 
-### Live protocol · unexecuted for 1.16.1
+### Live protocol · unexecuted for 1.17.0
 
 Live evaluation sends the selected public example and local dependencies in independent requests. Use a configured Codex CLI and the OpenRouter test credential as in the hard benchmark. CI runs only the offline tests. Save the outputs in a fresh directory so partial batches cannot be combined with older runs.
 
 ```sh
 set -e
-ID=$(node -p "require('./artifacts/sdk-1.16.1-offline.json').fingerprint")
+ID=$(node -p "require('./artifacts/sdk-1.17.0-offline.json').fingerprint")
 OUT=$(mktemp -d)
 for seed in 02 03 11 13 19 20 02b 03b 11b 13b 19b 20b; do
   node benchmarks/sdk-examples/run.cjs --codex "$seed" "$ID" > "$OUT/$seed-codex.json"
@@ -92,6 +96,19 @@ For a smoke test use only `02 03b` and omit `--all`. The reporter checks coverag
 The runner asks for a clean review and a seeded review without the symptom. The first mutation presents the clean copy first and the second reverses the order. Both routes must check the evidence for a reachable contradiction and may return no finding. A localized finding needs the correct path, defect category and a unique excerpt covering the mutation. A flag on the pristine copy needs adjudication. Repair gets a fresh request with a standard symptom even when review misses. A separate linked repair gets only the model's own valid finding and the same defective files. End-to-end credit requires correct localization and a passing linked repair. Transport failures stay in the denominator. Inspect dispatch outcomes for length limits or invalid JSON.
 
 **Limits.** One seed per case reaches the solver. The second wrong version tests the grader. A replacement is limited to one unique snippet of up to 320 characters. The grader checks known repairs directly and evaluates eligible alternatives in an isolated worker. Unsupported edits may be correct. Full UI interaction, Apply and restoration remain outside the SDK benchmark.
+
+## Historical SDK 1.16.1 evidence
+
+On 26 December 2026, the [1.16.1 offline record](assets/adaptive-repair/sdk-1.16.1-offline.json) reproduced **21/21** numbered entry points with no diagnostics under registry TypeScript 6.0.3 (strict, no emit, existing `skipLibCheck`). The 16 plugins and five UI demos include two entries numbered 13. Six examples have two independent in-memory faults each. All 48 variants compiled. Across the 12 cases, 12 clean and 12 alternate valid implementations passed, while 12 seeded defects and 12 plausible wrong implementations failed the intended behavioral assertions (`behavior`). The fake host exercises selected methods. These controls establish fixture and grader behavior only. There were no live requests or model-quality measurements.
+
+| Input | Verified value |
+| --- | --- |
+| npm tarball integrity from the root lockfile | `sha512-ALXi4tkZMymbCc4As2ND1KWefM0iOuxBaOEkIvMMXbULNk3LeCyA4Vp00TxDSQpSbyo1yP+8D+aUH2KksXddbg==` |
+| 37 TypeScript/CSS example files | `b9967ca4d2d855b0f67338049b9522aae53aa2211c70bfa482dd659917715a13` |
+| 75 published declarations | `0350921aa8228d33cb9abf0536629bc298d59218906ba82628b3d5b744e22d30` |
+| Experiment fingerprint | `94778b3b0b18e186c1241c31c91b0c8babc97cc2ee23a29a3b1b95547e7e04ed` |
+
+To replay, use a separate tree at `39377fe6c3223427870794271a800ef8f9cd7638` with its own exact SDK and locked tooling. Verify its archive against that tree’s lockfile as above. Run that revision’s original offline commands with `sdk-1.16.1-offline.json` at both paths. Its 24 tests passed again and its generated bytes matched the original SHA-256 `647f4872aa49d84615450eb7f88835529891bb22b76b9557dd8ec8662a72411e`. No live evaluation was run for this cohort. Never change the application SDK to replay a historical record.
 
 ## Historical SDK 1.15.0 evidence
 
@@ -164,7 +181,7 @@ For each seed, first verify that the pristine copy passes, the mutant fails for 
 
 ## Proposed coverage
 
-The requalified `@anikitenko/fdo-sdk@1.16.1` package has 21 numbered examples, including two numbered 13. The 16 plugin entry points and five UI demonstrations type-checked together with TypeScript 6.0.3 against the published declarations. This check establishes a compilation baseline only. Each row below proposes a mutation and an independent check, without claiming the shipped example has the defect.
+The original 1.16.1 coverage proposal and the current 1.17.0 cohort share 21 numbered examples, including two numbered 13. The 16 plugin entry points and five UI demonstrations type-checked together with TypeScript 6.0.3 against the published declarations. This check establishes a compilation baseline only. Each row below proposes a mutation and an independent check, without claiming the shipped example has the defect.
 
 | Example | Seeded change | Independent check |
 | --- | --- | --- |
