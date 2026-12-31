@@ -93,6 +93,7 @@
     "@babel/preset-env": "^8.0.7",
     "@babel/preset-react": "^8.0.1",
     "@electron/asar": "^4.3.1",
+    "@fdo/html-minifier-compat": "file:packages/html-minifier-compat",
     "@fdo/jest-deepmerge": "file:packages/jest-deepmerge",
     "@jest/globals": "30.5.2",
     "@playwright/test": "1.64.1",
@@ -238,7 +239,7 @@
   },
   "overrides": {
     "deepmerge": "$@fdo/jest-deepmerge",
-    "glob": "^14.0.6",
+    "glob": "^15.0.20",
     "rimraf": "^6.0.0",
     "sourcemap-codec": "npm:@jridgewell/sourcemap-codec@^1.5.0",
     "@npmcli/move-file": "npm:@npmcli/fs@^3.1.0",
@@ -247,7 +248,7 @@
     "gauge": "npm:proc-log@^4.0.0",
     "boolean": "npm:yn@^5.0.0",
     "@istanbuljs/load-nyc-config": {
-      "js-yaml": "^4.3.2"
+      "js-yaml": "^4.3.3"
     },
     "jest-environment-jsdom": {
       "jsdom": "^27.4.0"
@@ -270,12 +271,11 @@
     "lodash.isequal": "$lodash.isequal",
     "minimatch": "$@fdo/minimatch-compat",
     "@electron/asar": "$@electron/asar",
-    "tar": "^8.0.2",
-    "css-select@4.3.0": {
-      "css-what": "^8.0.1"
-    },
+    "tar": "^8.2.3",
     "domutils": "^4.1.0",
-    "parse5": "^8.1.1"
+    "parse5": "^8.1.1",
+    "html-minifier-terser": "$@fdo/html-minifier-compat",
+    "css-what": "^8.1.0"
   },
   "build": {
     "appId": "me.alexvwan.fdo",

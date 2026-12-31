@@ -1,0 +1,11 @@
+{
+  "name": "@fdo/html-minifier-compat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CommonJS bridge from html-webpack-plugin to the ESM HTML Minifier",
+  "main": "index.cjs",
+  "dependencies": {
+    "html-minifier": "5.8.3"
+  },
+  "license": "MIT"
+}

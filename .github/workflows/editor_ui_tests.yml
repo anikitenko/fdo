@@ -69,6 +69,8 @@ jobs:
         run: |
           node scripts/build-workspace-cli.cjs
           node scripts/build-web-export-assets.cjs
+      - name: Stage the host SDK and runtime for memory IPC tests
+        run: npm run build:main
       - name: Run TypeScript evaluation tests
         run: npm run test:evals
       - name: Run every Jest suite
