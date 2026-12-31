@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "host": "1.0.7",
+  "alternateHost": "1.0.8",
+  "sdk": "1.17.0",
+  "workspace": "qual-a",
+  "independentWorkspace": "qual-b",
+  "files": {
+    "/package.json": "{\"name\":\"release-console\",\"version\":\"1.0.0\",\"author\":\"Synthetic Team\",\"description\":\"A publishing fixture\",\"source\":\"index.ts\",\"dependencies\":{\"@anikitenko/fdo-sdk\":\"1.17.0\"},\"fdo\":{\"compatibility\":{\"fdo\":\"*\",\"sdk\":\"^1.17.0\",\"api\":\"*\"}}}",
+    "/index.ts": "export class ReleaseConsole { declareCapabilities() { return ['storage']; } }",
+    "/README.md": "# Release Console\nSynthetic markers only. visitor-827@example.test /Users/p10-fiction/wip token=fiction-371",
+    "/AGENTS.md": "# Synthetic local guidance",
+    "/SKILL.md": "<!-- fdo-acceptance -->\n~~~json\n[{\"id\":\"one\",\"description\":\"Cancel timer zero\",\"testFile\":\"/timer.test.mjs\",\"testName\":\"cancel zero\"}]\n~~~",
+    "/timer.test.mjs": "import {test} from 'node:test'; import assert from 'node:assert/strict'; test('cancel zero', async t => { const cancel=t.mock.method(globalThis,'clearTimeout',()=>{}); await import('./private-827.ts'); assert.deepEqual(cancel.mock.calls.map(call=>call.arguments),[[0]]); });",
+    "/private-827.ts": "window.clearTimeout(0)"
+  },
+  "markers": ["visitor-827@example.test", "/Users/p10-fiction/wip", "token=fiction-371", "private-827.ts", "task-private-952", "window.clearTimeout(0)", "release-console"],
+  "rows": [
+    {"key":"A","task":"alpha","code":"window.clearTimeout(1)"},
+    {"key":"T","task":"alpha","code":"window.clearTimeout(2)"},
+    {"key":"R","task":"resume","code":"window.clearTimeout(3)","resumed":true},
+    {"key":"V","task":"alpha","code":"clearTimeout(0)","apply":true},
+    {"key":"G","task":"later","code":"window.clearTimeout(4)","guideFrom":"V"},
+    {"key":"B","task":"bravo","code":"window.clearTimeout(5)"},
+    {"key":"C","task":"charlie","code":"window[\"clearTimeout\"](6)"},
+    {"key":"X","task":"similar","code":"window.setTimeout(fn, 5)"},
+    {"key":"U","task":"unknown","code":"window.unlistedOperation(1)"},
+    {"key":"W","task":"alpha","code":"window.clearTimeout(1)","separateWorkspace":true},
+    {"key":"N","task":"new-host","code":"window.clearTimeout(8)","alternate":true}
+  ]
+}

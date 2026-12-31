@@ -83,8 +83,10 @@ export function editorContextAccess(event) {
 // Clear only derived displays. Peer edits do not change the receiving
 // editor's permissions, cancel its unrelated work or open another read.
 function notifyInspection(win, owner) {
-    if (owners.get(win) === owner && !win.isDestroyed() && win.webContents.getURL() === owner.url)
+    if (owners.get(win) === owner && !win.isDestroyed() && win.webContents.getURL() === owner.url) {
+        owner.hasInspection = false;
         win.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED, 'inspection');
+    }
 }
 
 function invalidatePeerViews(win, id, scope) {
@@ -114,6 +116,7 @@ export function bindCodingMemory(win, url, plugin, fresh = false) {
     // offers at navigation start and again at commit for reads in between.
     const replaceDocument = () => {
         owner.document = Symbol();
+        owner.hasInspection = false;
         owner.discovery?.checking?.controller.abort();
         delete owner.discovery;
     };
@@ -388,6 +391,9 @@ export function registerCodingMemory(entry, directory) {
                     const view = await project(command);
                     if (!current())
                         return {error:'Memory changed in another operation. Reload before editing.'};
+                    // Display lifetime only. A refused write can retire host authority
+                    // without notifying the document that still shows the result.
+                    if (!view.result.error) owner.hasInspection = true;
                     if (command.op === 'memoryEvolution')
                         return offerDiscovery(owner,command,view.result,view.environment,view.discovery,lifetime,frame);
                     if (!view.result.error) inspection.observe?.();
@@ -417,10 +423,13 @@ export function registerCodingMemory(entry, directory) {
                 if (other === win && !result.changed) {
                     // The writer receives the updated memory view in its reply.
                     // Retire any separate inspection without resetting that write.
-                    if (sameDocument()) notifyInspection(win, owner);
+                    if (owner.hasInspection && sameDocument()) notifyInspection(win, owner);
                     continue;
                 }
-                if (other.webContents.getURL() === peer.url) other.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED);
+                if (other.webContents.getURL() === peer.url) {
+                    peer.hasInspection = false;
+                    other.webContents.send(AiCodingAgentChannels.MEMORY_CHANGED);
+                }
             }
         }
         return allowed() ? result : denied;

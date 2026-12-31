@@ -351,6 +351,28 @@ test('a token-changing write retires the owner inspection and refreshes peers on
     expect(requests).not.toHaveBeenCalled();
 });
 
+test.each([inspect, {op:'issueLearning',files}, {op:'regressionHints',files,targets:['/private.ts'],tests:[]}])(
+    'owner writes notify once per delivered $op view, even after a refused write', async query => {
+        const owner = editor('/same');
+        const note = token => send(owner,{op:'create',token,kind:'fact',text:'Synthetic note',evidence:''});
+        const first = await note(saved.token);
+        expect(first.error).toBeFalsy();
+        expect(owner.sender.send).not.toHaveBeenCalled();
+        expect(await send(owner,query)).not.toHaveProperty('error');
+        expect(await note(saved.token)).toHaveProperty('error');
+        expect(owner.sender.send).not.toHaveBeenCalled();
+        const next = await note(first.token);
+        expect(next.error).toBeFalsy();
+        expect(owner.sender.send.mock.calls).toEqual([[AiCodingAgentChannels.MEMORY_CHANGED,'inspection']]);
+        const last = await note(next.token);
+        expect(last.error).toBeFalsy();
+        expect(owner.sender.send).toHaveBeenCalledTimes(1);
+        expect(await send(owner,query)).not.toHaveProperty('error');
+        owner.sender.emit('did-navigate');
+        expect((await note(last.token)).error).toBeFalsy();
+        expect(owner.sender.send).toHaveBeenCalledTimes(1);
+    });
+
 test('discovery settings and attribution are explicit, protected, revision-bound and withdrawable', async () => {
     const initial = await opportunities();
     expect(initial).toMatchObject({threshold:3,sharing:false,candidates:[{reviewed:false,cause:'unknown'}]});

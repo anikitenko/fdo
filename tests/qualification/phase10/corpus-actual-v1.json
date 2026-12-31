@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "checkpoints": {
+    "A": {
+      "roots": [
+        "A"
+      ],
+      "included": false,
+      "validations": 0
+    },
+    "R": {
+      "roots": [
+        "A"
+      ],
+      "included": false,
+      "validations": 0
+    },
+    "V": {
+      "roots": [
+        "A"
+      ],
+      "included": false,
+      "validations": 1
+    },
+    "G": {
+      "roots": [
+        "A"
+      ],
+      "included": false,
+      "validations": 1
+    },
+    "B": {
+      "roots": [
+        "A",
+        "B"
+      ],
+      "included": false,
+      "validations": 1
+    },
+    "C": {
+      "roots": [
+        "A",
+        "B",
+        "C"
+      ],
+      "included": true,
+      "validations": 1
+    }
+  },
+  "retrieval": {
+    "current": [
+      "V"
+    ],
+    "unrelated": [
+      "V"
+    ],
+    "changed": [],
+    "alternate": []
+  },
+  "threshold": 3,
+  "primary": [
+    {
+      "roots": [
+        "A",
+        "B",
+        "C"
+      ],
+      "included": true,
+      "validations": 1,
+      "operation": "window.clearTimeout",
+      "cases": [
+        "A",
+        "B",
+        "C",
+        "G",
+        "R",
+        "T"
+      ],
+      "contrary": [
+        "V"
+      ],
+      "recoveries": 1,
+      "unresolved": [
+        "R"
+      ],
+      "occurrences": 5
+    },
+    {
+      "roots": [
+        "X"
+      ],
+      "included": false,
+      "validations": 0,
+      "operation": "window.setTimeout",
+      "cases": [
+        "X"
+      ],
+      "contrary": [],
+      "recoveries": 0,
+      "unresolved": [],
+      "occurrences": 1
+    }
+  ],
+  "metrics": {
+    "missedJoins": [
+      0,
+      15
+    ],
+    "falseJoins": [
+      0,
+      6
+    ],
+    "missedRoots": [
+      0,
+      4
+    ],
+    "falseRoots": [
+      0,
+      5
+    ]
+  },
+  "unclassified": [
+    "U"
+  ],
+  "isolated": {
+    "roots": [
+      "W"
+    ],
+    "included": false,
+    "validations": 0
+  },
+  "review": {
+    "cause": "documentation",
+    "severity": "medium",
+    "reviewed": true
+  },
+  "report": {
+    "source": "human",
+    "category": "documentation-gap",
+    "component": "publishing",
+    "title": "Review window.clearTimeout in the publishing check",
+    "description": "Selected at the local discovery threshold. A documentation gap is suspected.",
+    "severity": "medium",
+    "reproductionConfidence": "unknown",
+    "versions": {
+      "sdk": "1.17.0",
+      "fdo": "1.0.7"
+    },
+    "expected": "The publishing check should identify the unsupported browser reference and explain the permitted alternative.",
+    "observed": "The publishing check rejected a candidate using window.clearTimeout. Independent roots 3, distinct checks 1, recoveries 1, competing cases 1.",
+    "evidence": {
+      "origin": "user",
+      "basis": "observed",
+      "reproduction": "In a blank plugin add one call to window.clearTimeout. Run the publishing check without executing the plugin. Repeat without the call.",
+      "errorCode": "DANGEROUS_RUNTIME_API",
+      "fixture": "synthetic-v1-window.clearTimeout"
+    },
+    "limitations": "Selected at the local discovery threshold. A documentation gap is suspected. The synthetic steps need independent reproduction. Local evidence does not establish a product defect.",
+    "regressionTest": "Proposed check. Compare the diagnostic with and without the browser reference. Verify the rule remains enforced.",
+    "schemaVersion": 1
+  },
+  "alternate": {
+    "beforeFamilies": 3,
+    "reviewedFamilies": 2,
+    "hosts": [
+      "1.0.7",
+      "1.0.8"
+    ],
+    "roots": [
+      "N"
+    ],
+    "included": false,
+    "validations": 0,
+    "contrary": [
+      "V"
+    ],
+    "recoveries": 0,
+    "withdrawnFamilies": 3
+  },
+  "forgotten": {
+    "roots": [
+      "B",
+      "C"
+    ],
+    "included": false,
+    "sharing": false,
+    "reviewed": false
+  },
+  "disabled": {
+    "candidates": 0
+  },
+  "local": {
+    "picker": 1,
+    "reports": 1,
+    "status": "reported",
+    "submissions": 0,
+    "outbound": 0,
+    "markerLeaks": 0
+  }
+}
